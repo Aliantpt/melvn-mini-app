@@ -1,8 +1,29 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { parseLapTime, fmtLap, fmtDelta, fitMarkers, fitRatio, stateAt, bestOf, moveMarker } from '../public/telemetry/laps.js';
+import { driversFromRaceData } from '../public/telemetry/heat.js';
 
 const near = (a, b, eps = 1e-6) => assert.ok(Math.abs(a - b) < eps, a + ' ≈ ' + b);
+
+test('импорт race-data сохраняет пилотов и позиции при пустых ячейках и одинаковых номерах картов', () => {
+  const drivers = driversFromRaceData({
+    drivers: [{ name: 'А', kart: '36' }, { name: 'Б', kart: '36' }],
+    laps: [
+      [{ time: '', p: '' }, { time: '1:02.007', p: 'P2' }],
+      [{ time: '27.245', p: 'P1' }, { time: '1:32.400', p: '', kind: 'pit' }],
+      [{ time: '28.585', p: 'P2' }, null],
+    ],
+    stats: [{ name: 'Best', values: ['27.245', '1:02.007'] }, { name: 'Avg', values: ['27.915', '1:17.204'] }],
+  });
+  assert.deepEqual(drivers, [
+    { name: 'А', kart: '36', pos: 1, best: 27.245, avg: 27.915, laps: [
+      { t: 27.245, pos: 1, pit: false }, { t: 28.585, pos: 2, pit: false },
+    ] },
+    { name: 'Б', kart: '36', pos: 2, best: 62.007, avg: 60 + 17.204, laps: [
+      { t: 62.007, pos: 2, pit: false }, { t: 92.4, pos: null, pit: true },
+    ] },
+  ]);
+});
 
 test('время круга читается и пишется как на сайте хронометража', () => {
   assert.equal(parseLapTime('37.322'), 37.322);

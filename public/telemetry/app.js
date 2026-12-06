@@ -1,6 +1,6 @@
 // M-ELVN · телеметрия на видео. Главный файл страницы: состояние, шаги, предпросмотр и экспорт.
 import { parseLapTime, fmtLap, fmtClock, fitMarkers, fitRatio, stateAt, moveMarker, bestOf, totalTime } from './laps.js?v=dev';
-import { normalizeHeatUrl, fetchHeatHtml, parseHeat } from './heat.js?v=dev';
+import { normalizeHeatUrl, fetchHeat, parseHeat } from './heat.js?v=dev';
 import { drawOverlay, DEFAULT_STYLE, mergeStyle } from './overlay.js?v=dev';
 import { Timeline } from './timeline.js?v=dev';
 import { GOOGLE_FONTS, loadGoogleFont, loadCustomFonts, addCustomFont } from './fonts.js?v=dev';
@@ -562,8 +562,7 @@ async function loadHeat() {
   btn.disabled = true;
   btn.textContent = 'Загружаю…';
   try {
-    const html = await fetchHeatHtml(url, window.MELVN_API_URL);
-    applyHeat(parseHeat(html, url));
+    applyHeat(await fetchHeat(url, window.MELVN_API_URL));
   } catch (e) {
     toast('Сайт хронометража не ответил. Сохраните страницу заезда и откройте её ниже.', true);
     $('#heat-fallback').open = true;
