@@ -1,3 +1,4 @@
+import { progress } from './loading.js?v=dev';
 import { fmtLap, fmtClock, stateAt, totalTime } from './laps.js?v=dev';
 import { drawOverlay } from './overlay.js?v=dev';
 import { readFrameRate, comparisonFrames, pickTarget, saveComparison } from './export.js?v=dev';
@@ -60,8 +61,13 @@ function paint(ctx, img, entry, t, w, h, assets, fps) {
 }
 
 export async function compare(pilots, title, assets, download, tabsChanged) {
+  let done = 0;
+  const total = pilots.reduce((n, p) => n + p.segs.length, 0);
   await Promise.all(pilots.map(async p => {
-    for (const part of p.segs) await readFrameRate(part);
+    for (const part of p.segs) {
+      await readFrameRate(part);
+      progress(95 * ++done / total, 'Проверяем частоту кадров · ' + done + ' из ' + total);
+    }
   }));
   let fps, hint;
   const dialog = $('comparison'), canvas = $('mosaic'), ctx = canvas.getContext('2d');

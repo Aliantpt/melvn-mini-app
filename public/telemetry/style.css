@@ -100,9 +100,18 @@ select.input { appearance: none; padding-right: 30px; background-image: linear-g
 .drop-mark::before { content: ""; position: absolute; left: 25px; top: 20px; border-left: 18px solid var(--orange); border-top: 12px solid transparent; border-bottom: 12px solid transparent; }
 .drop-title { font: 700 20px/1.25 var(--display); max-width: 28ch; }
 .drop-sub { color: var(--hint); max-width: 46ch; }
-.busy { position: absolute; inset: 0; display: grid; place-items: center; background: rgba(16,16,17,.55); }
-.busy span { width: 34px; height: 34px; border-radius: 50%; border: 3px solid var(--line); border-top-color: var(--orange); animation: spin .8s linear infinite; }
-@keyframes spin { to { transform: rotate(360deg); } }
+.busy { position:absolute; inset:0; display:grid; place-items:center; z-index:2; background:var(--carbon) }
+.load-panel { width:min(480px,88%); min-width:0; font-variant-numeric:tabular-nums }
+.load-line { display:flex; align-items:center; justify-content:space-between; gap:12px; color:var(--hint); font-size:13px }
+#loading-stage { font-size:15px; color:var(--white) }
+#loading-percent { color:var(--orange); font:700 22px var(--display) }
+#loading-bar { width:100%; height:8px; border:0; border-radius:8px; overflow:hidden; appearance:none; background:var(--bg3); display:block; margin:14px 0 }
+#loading-bar::-webkit-progress-bar { background:var(--bg3) }
+#loading-bar::-webkit-progress-value { background:var(--orange) }
+#loading-bar::-moz-progress-bar { background:var(--orange) }
+#loading-file { text-overflow:ellipsis; overflow:hidden; white-space:nowrap }
+#loading-time { flex:none }
+@media(max-width:520px) { .load-line:last-child { flex-direction:column; align-items:stretch; gap:4px } }
 
 .transport { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
 .t-left, .t-mid, .t-right { display: flex; align-items: center; gap: 6px; }
@@ -333,4 +342,4 @@ input[type=color]::-webkit-color-swatch { border: 0; border-radius: 6px; }
 #notice { display:block; margin-top:10px }
 @media(max-width:700px){ .top,#pilots { padding:10px; gap:6px } .top .brand span { display:none } #comparison { padding:10px } }
 .viewport:has(.busy:not([hidden])) .drop { visibility:hidden }
-.busy { z-index:2; background:var(--carbon) }
+

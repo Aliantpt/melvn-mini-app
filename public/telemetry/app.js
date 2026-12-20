@@ -1,3 +1,4 @@
+import { beginLoading, progress, endLoading } from './loading.js?v=dev';
 import { inspectFile } from './input.js?v=dev';
 // M-ELVN · телеметрия на видео. Главный файл страницы: состояние, шаги, предпросмотр и экспорт.
 import { parseLapTime, fmtLap, fmtClock, fitMarkers, fitRatio, stateAt, moveMarker, bestOf, totalTime } from './laps.js?v=dev';
@@ -127,19 +128,22 @@ async function openVideos(files, append) {
   const known = append ? S.segs.map((x) => x.file) : [];
   const fresh = vids.filter((f) => !known.some((k) => k.name === f.name && k.size === f.size));
   const list = sortParts(known.concat(fresh));
-  $('#busy').hidden = false;
+  beginLoading(list[0].name);
   const segs = [];
   for (const f of list) {
+    if (list.length > 1) progress(20 * segs.length / list.length, 'Читаем часть ' + (segs.length + 1) + ' из ' + list.length);
     const old = S.segs.find((x) => x.file === f);
     if (old) { segs.push(old); continue; }
     const url = URL.createObjectURL(f);
     try {
-      const m = await inspectFile(f, url);
+      // При первом открытии используем один плеер для метаданных и показа.
+      const reuse = !S.meta && video === nativeVideo && !segs.length;
+      const m = await inspectFile(f, url, reuse ? nativeVideo : null);
       segs.push({ file: f, url, ...m });
     } catch (e) {
       URL.revokeObjectURL(url);
       segs.forEach((x) => { if (!S.segs.includes(x)) URL.revokeObjectURL(x.url); });
-      $('#busy').hidden = true;
+      endLoading();
       return toast('«' + f.name + '». ' + e.message, true);
     }
   }
@@ -147,7 +151,8 @@ async function openVideos(files, append) {
 }
 
 async function setSegments(segs, prevKey) {
-  $('#busy').hidden = !segs.length;
+  if (segs.length && $('#busy').hidden) beginLoading(segs[0].file.name);
+  if (segs.length) progress(20, 'Открываем видео');
   const wasPlaying = !video.paused;
   video.pause();
   S.segs.forEach((x) => { if (!segs.includes(x)) URL.revokeObjectURL(x.url); });
@@ -158,7 +163,7 @@ async function setSegments(segs, prevKey) {
     cur = -1;
     resetPlayer();
     $('#drop').hidden = false;
-    $('#busy').hidden = true;
+    endLoading();
     renderVideoInfo();
     markSteps();
     timeline.draw();
@@ -174,7 +179,7 @@ async function setSegments(segs, prevKey) {
   try {
     await loadSeg(0, 0);
   } catch (e) {
-    $('#busy').hidden = true;
+    endLoading();
     S.meta = null;
     renderVideoInfo('Не удалось открыть запись. ' + e.message);
     $('#drop').hidden = false;
@@ -183,7 +188,7 @@ async function setSegments(segs, prevKey) {
   video.muted = $('#mute').classList.contains('muted');
   const first = S.meta;
   S.meta = { width: segs[0].width, height: segs[0].height, duration: off, fps: first ? first.fps : 30, codec: first ? first.codec : '', decodable: first ? first.decodable : null };
-  $('#busy').hidden = true;
+  endLoading();
   $('#drop').hidden = true;
 
   // Если этот набор файлов уже открывали — возвращаем метки и круги.
@@ -224,7 +229,7 @@ async function setSegments(segs, prevKey) {
   const f0 = segs[0].file;
   loadExport().then(async (m) => {
     const info = await m.probeVideo(f0).catch(() => null);
-    if (!info || !S.segs.length || S.segs[0].file !== f0) return;
+    if (!info || !S.meta || !S.segs.length || S.segs[0].file !== f0) return;
     S.meta.fps = info.fps || 30;
     S.meta.codec = info.codec || '';
     S.meta.decodable = info.decodable;
@@ -317,18 +322,30 @@ async function loadSeg(i, local) {
   if (video !== nativeVideo) resetPlayer();
   if (!part.useFrames) {
     try {
+      progress(25, 'Читаем первый кадр');
+      const player = nativeVideo;
       await new Promise((resolve, reject) => {
-        video.onloadeddata = () => {
-          video.onloadeddata = video.onerror = null;
-          if (!video.videoWidth) return reject(new Error('Нет видеокадра'));
-          video.currentTime = local;
-          resolve();
-        };
-        video.onerror = () => {
-          video.onloadeddata = video.onerror = null;
+        const timer = setTimeout(failed, 8000);
+        function clear() {
+          clearTimeout(timer);
+          player.onloadeddata = player.onerror = null;
+        }
+        function failed() {
+          clear();
           reject(new Error('Не удалось прочитать кадр'));
-        };
-        video.src = part.url;
+        }
+        function loaded() {
+          if (!player.videoWidth) return failed();
+          clear();
+          if (local || player.currentTime) player.currentTime = local;
+          resolve();
+        }
+        player.onloadeddata = loaded;
+        player.onerror = failed;
+        if (player.src !== part.url) player.src = part.url;
+        else if (player.error) failed();
+        else if (player.readyState >= 2) loaded();
+        else player.preload = 'auto';
       });
       return;
     } catch {
@@ -336,6 +353,7 @@ async function loadSeg(i, local) {
       Object.assign(part, await inspectTracks(part.file));
     }
   }
+  progress(28, 'Подготовка декодера');
   resetPlayer();
   const { FramePlayer } = await import('./hevc.js?v=dev');
   video = new FramePlayer(error => toast(error.message, true));
@@ -1110,13 +1128,13 @@ async function activate(p) {
   showStep(p.step);
   timeline.setView(0, p.meta?.duration || 1);
   if (p.meta) {
-    $('#busy').hidden = false;
     const i = segAt(p.time);
+    beginLoading(p.segs[i].file.name, 'Возвращаемся к выбранному кадру');
     try {
       await loadSeg(i, p.time - p.segs[i].offset);
       sizePreview();
     } catch { toast('Откройте видео пилота заново', true); }
-    finally { $('#busy').hidden = true; }
+    finally { endLoading(); }
   }
   scheduleRender();
 }
@@ -1166,14 +1184,14 @@ async function openGrid() {
     }
   }
   video.pause();
-  $('#busy').hidden = false;
+  beginLoading('Онборды · ' + pilots.length, 'Подготовка сравнения');
   $('.editor').inert = $('#pilots').inert = true;
   try {
     const { compare } = await import('./compare.js?v=dev');
     await compare(pilots, pilotTitle, assets, download, tabs);
   } catch (e) { toast(e.message, true); }
   finally {
-    $('#busy').hidden = true;
+    endLoading();
     $('.editor').inert = $('#pilots').inert = false;
   }
 }
