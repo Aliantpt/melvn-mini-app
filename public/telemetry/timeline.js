@@ -8,8 +8,8 @@ const C = {
 };
 
 export class Timeline {
-  // get() → { duration, time, laps, markers, bestIdx, joints, trim: { a, b } };
-  // on: { seek(t), moveEdge(idx, t), moveMarker(idx, t), moveTrim('a' | 'b', t), dragEnd() }
+  // get() → { duration, time, laps, markers, cuts, bestIdx, joints, trim: { a, b } };
+  // on: { seek(t), moveEdge(idx, t), moveMarker(idx, t), moveCut(idx, t), moveTrim('a' | 'b', t), dragEnd() }
   constructor(canvas, get, on) {
     this.c = canvas;
     this.ctx = canvas.getContext('2d');
@@ -82,6 +82,11 @@ export class Timeline {
       const k = this.hitTrim(p.x);
       return k ? { kind: 'trim', k } : null;
     }
+    const { cuts = [], markers } = this.get();
+    if (p.y < 48) {
+      const index = cuts.findIndex(t => t > markers[0] && t < markers.at(-1) && Math.abs(this.x(t) - p.x) < 8);
+      if (index >= 0) return { kind: 'cut', idx: index };
+    }
     const m = this.hitMarker(p.x);
     if (m >= 0) return { kind: 'marker', idx: m };
     const k = this.hitTrim(p.x);
@@ -123,6 +128,7 @@ export class Timeline {
       }
       const t = Math.max(0, Math.min(this.get().duration, this.t(p.x)));
       if (this.drag.kind === 'seek') this.on.seek(t);
+      else if (this.drag.kind === 'cut') this.on.moveCut(this.drag.idx, t);
       else if (this.drag.kind === 'trim') {
         this.on.moveTrim(this.drag.k, t);
         this.on.seek(t, true);
@@ -231,12 +237,29 @@ export class Timeline {
           }
         }
       }
+      // Бирюзовые границы секторов перетаскиваются за верхнюю часть.
+      let lap = 0, sector = 0;
+      for (const t of this.get().cuts || []) {
+        while (lap < n && t >= markers[lap + 1]) { lap++; sector = 0; }
+        if (lap >= n || t <= markers[lap]) continue;
+        sector++;
+        const x = Math.round(this.x(t));
+        if (x < 0 || x > W) continue;
+        g.fillStyle = '#46ded0';
+        for (let y = top; y < top + laneH; y += 7) g.fillRect(x - 1, y, 2, 4);
+        g.fillRect(x - 4, top, 8, 8);
+        if (this.x(markers[lap + 1]) - x > 30) {
+          g.font = '600 10px Onest, system-ui, sans-serif';
+          g.textAlign = 'left';
+          g.fillText('S' + sector, x + 6, top + 9);
+        }
+      }
       // Метки.
       markers.forEach((m, i) => {
         const x = Math.round(this.x(m)) + 0.5;
         if (x < -10 || x > W + 10) return;
         const edge = i === 0 || i === n;
-        const hot = i === this.hover || (this.drag && this.drag.idx === i);
+        const hot = i === this.hover || (this.drag?.kind === 'marker' && this.drag.idx === i);
         g.fillStyle = edge ? C.orange : hot ? C.text : 'rgba(255,255,255,0.55)';
         g.fillRect(x - (edge || hot ? 1 : 0.5), top - 4, edge || hot ? 2 : 1, laneH + 8);
         if (edge) {

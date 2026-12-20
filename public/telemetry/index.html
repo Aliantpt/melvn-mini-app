@@ -32,7 +32,7 @@
     <input class="input" id="pilot-name" maxlength="32" placeholder="Имя пилота" aria-label="Имя пилота">
     <button class="btn small ghost" id="remove">Убрать пилота</button>
     <button class="btn small" id="grid">Открыть сетку</button>
-    <small>Для каждого пилота выберите видео, загрузите или введите круги и отметьте старт. Порядок окон меняется в сетке.</small>
+    <small>Для каждого пилота выберите видео, загрузите или введите круги и отметьте старт. Для секторов нажимайте D на границах. Эталон Ghost выбирается в сетке.</small>
   </section>
   <dialog id="comparison" aria-label="Сравнение онбордов">
     <div class="cmp-actions">
@@ -43,7 +43,13 @@
       <label><input type="checkbox" id="names" checked> Подписи</label>
       <button class="btn small ghost" id="back-edit">К разметке</button>
     </div>
+    <div class="cmp-actions" id="ghost-tools">
+      <label><input id="ghost" type="checkbox"> Ghost</label>
+      <label id="reference-field" hidden>Эталон <select id="reference" class="input"></select></label>
+      <span id="ghost-hint" hidden>− быстрее · + медленнее · Δ от старта до последней отсечки</span>
+    </div>
     <div id="positions"></div>
+    <div id="ghost-warning" hidden></div>
     <canvas id="mosaic"></canvas>
     <div class="cmp-actions">
       <button class="btn small" id="run">Старт</button>
@@ -51,6 +57,10 @@
       <output id="elapsed"></output>
       <button class="btn small ghost" id="movie">Скачать MP4</button>
     </div>
+    <details id="splits" hidden>
+      <summary>Время и дельты по секторам</summary>
+      <div id="results"></div>
+    </details>
     <small id="notice" role="status"></small>
   </dialog>
   <main class="editor">
@@ -92,6 +102,7 @@
         <div class="t-mid">
           <button class="btn mark" id="set-start" type="button" title="Клавиша S"><i class="flag s"></i>Старт 1-го круга здесь</button>
           <button class="btn mark" id="set-end" type="button" title="Клавиша F"><i class="flag f"></i>Финиш последнего здесь</button>
+          <button class="btn mark" id="cut" type="button" title="Поставить границу сектора на текущем кадре (D)" hidden>+ Граница сектора · D</button>
         </div>
         <div class="t-right">
           <button class="icon-btn" id="zoom-out" type="button" aria-label="Отдалить таймлайн">
@@ -155,6 +166,11 @@
       <!-- 3. Круги -->
       <div class="pane" data-pane="laps" hidden>
         <h2>Круги на видео</h2>
+        <section id="sector-panel" hidden>
+          <h3 class="sub-h">Сектора <span id="cut-lap"></span></h3>
+          <p class="note">Найдите пересечение ориентира и нажмите D. Для трёх секторов нужны две метки. Финиш добавится автоматически. Используйте те же ориентиры у остальных пилотов.</p>
+          <div id="cut-list"></div>
+        </section>
         <div id="trim-box"></div>
         <h3 class="sub-h">Метки кругов</h3>
         <ol class="howto">
@@ -370,6 +386,9 @@
       <li><b>Дизайн.</b> Выберите шаблон, угол экрана, цвета и шрифты. Всё сразу видно в предпросмотре.</li>
       <li><b>Экспорт.</b> Нажмите «Сохранить видео» и выберите, куда положить файл MP4.</li>
     </ol>
+    <h3>Секторы и Ghost</h3>
+    <p>В «Сравнении» выберите одинаковые ориентиры на трассе. На каждом видео и каждом нужном круге нажимайте <kbd>D</kbd> в момент пересечения ориентира. Для трёх секторов достаточно двух меток. Границу можно перетащить за бирюзовый квадрат. На вкладке «Круги» кнопка «Сюда» перенесёт её на текущий кадр, а × удалит.</p>
+    <p>Откройте сетку, включите Ghost и выберите эталон. Зелёный минус означает выигрыш, красный плюс — отставание. До первой отсечки показана итоговая разница. Затем на каждой отсечке обновляются разница от старта и дельта за пройденный сектор. Время секторов пропорционально подгоняется под указанное время круга.</p>
     <h3>Видео H.264 и H.265</h3>
     <p>Если браузер не воспроизводит H.264 или H.265, редактор читает кадры из оригинала по мере просмотра. В этом случае предпросмотр идёт без звука, а скорость зависит от компьютера.</p>
     <p><a href="https://registry.npmjs.org/@suemor/libav-hevc/-/libav-hevc-0.2.0.tgz">Исходный код декодера libav-hevc 0.2.0</a> · <a href="./vendor/hevc/LICENSE.md">Лицензия</a></p>
@@ -379,6 +398,7 @@
       <li><kbd>Пробел</kbd> пуск и пауза</li>
       <li><kbd>←</kbd> <kbd>→</kbd> кадр назад и вперёд, с <kbd>Shift</kbd> на секунду</li>
       <li><kbd>S</kbd> старт первого круга, <kbd>F</kbd> финиш последнего</li>
+      <li><kbd>D</kbd> граница сектора в сравнении</li>
       <li><kbd>I</kbd> <kbd>O</kbd> начало и конец обрезки видео</li>
       <li><kbd>[</kbd> <kbd>]</kbd> к предыдущей и следующей метке</li>
     </ul>
