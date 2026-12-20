@@ -1,4 +1,5 @@
-import { fmtDelta, fmtLap } from './laps.js?v=dev';
+import { drawOverlay } from './overlay.js?v=dev';
+import { fmtDelta, fmtLap, stateAt } from './laps.js?v=dev';
 import { lapAt, splitLap, passedPoint } from './sectors.js?v=dev';
 
 export function miniState(p, time) {
@@ -20,20 +21,19 @@ export function position(p) {
 
 // Одинаковая геометрия в редакторе, сетке и MP4. Время видео абсолютное,
 // а время контрольных точек Ghost отсчитывается от начала выбранного отрезка.
-export function drawComparison(ctx, w, h, p, time, entry, end = false, demo = false) {
+export function drawComparison(ctx, w, h, p, time, entry, end = false) {
   const s = p.style.ghost;
   const mini = s.minis && miniState(p, time);
   const rows = [];
   const tone = d => d == null || Math.abs(d) < 0.0005 ? s.text : d < 0 ? s.faster : s.slower;
-  if (demo) {
-    rows.push(['ПРИМЕР · Δ', fmtDelta(-0.324), s.faster]);
-    if (s.split) rows.push(['Δ сектора', fmtDelta(0.156), s.slower]);
-  } else if (entry?.ghost) {
+  if (entry?.ghost) {
     const { ghost, range, isReference } = entry;
     const point = passedPoint(ghost.points, end ? range.duration : time - range.start);
     if (isReference) {
       rows.push(['GHOST', 'ЭТАЛОН', s.accent]);
-      if (point && s.split) rows.push([point.index ? 'К' + point.lap + ' · S' + point.index : 'Круг ' + point.lap, fmtLap(point.duration)]);
+      if (s.split) rows.push(point
+        ? [point.index ? 'К' + point.lap + ' · S' + point.index : 'Круг ' + point.lap, fmtLap(point.duration)]
+        : ['До отсечки', '—']);
     } else {
       const d = point ? point.delta : ghost.total;
       rows.push([!point ? 'Итог' : end && ghost.equalDistance ? 'Финиш' : 'От старта', d == null ? '—' : fmtDelta(d), tone(d)]);
@@ -104,5 +104,42 @@ export function drawComparison(ctx, w, h, p, time, entry, end = false, demo = fa
       }
     });
   }
+  ctx.restore();
+}
+
+// Имя из хронометража и отдельная подпись онборда — разные настройки.
+export function comparisonEntry(p, label, range) {
+  return { p, label, range, info: {
+    name: p.driver?.name || '', kart: p.kart, heatBest: p.heat?.best,
+    maxLap: p.laps.reduce((max, lap) => Math.max(max, lap.t), 0) || 59.99,
+  } };
+}
+
+export function drawLayers(ctx, w, h, entry, time, assets, hud, names, end = false) {
+  const { p, range, label, info } = entry;
+  ctx.save();
+  const content = names && range && info.name === label ? { ...info, name: '' } : info;
+  if (hud) {
+    const state = stateAt(time, p.laps, p.markers, { final: p.style.bestMode === 'final' });
+    drawOverlay(ctx, w, h, state, content, p.style, assets);
+  }
+  if (names && range) {
+    const size = Math.round(w / 40);
+    ctx.font = '600 ' + size + 'px Onest, sans-serif';
+    const title = label + '  ·  ' + fmtLap(range.result) + (end ? '  ·  Финиш' : '');
+    const active = entry.ghost || (p.cuts.length && p.style.ghost.minis);
+    const available = active ? w * Math.min(0.49, 0.9 - p.style.ghost.size * 0.004) : w - 1.3*size;
+    const width = Math.min(available, ctx.measureText(title).width + 1.3*size);
+    const x = active && position(p)[1] === 'l' ? w - width - size*0.65 : size*0.65;
+    const bottom = active && position(p)[1] === 'c' ? position(p)[0] === 't' : p.style.anchor?.startsWith('t');
+    const y = bottom ? h - 2.5 * size : size*0.65;
+    ctx.fillStyle = '#101011dc';
+    ctx.fillRect(x, y, width, size * 1.8);
+    ctx.fillStyle = '#ff5a00';
+    ctx.fillRect(x, y, 4, size * 1.8);
+    ctx.fillStyle = 'white';
+    ctx.fillText(title, x + size*0.65, y + 1.24*size, width - 1.3*size);
+  }
+  drawComparison(ctx, w, h, p, end ? range.end - 0.000001 : time, entry, end);
   ctx.restore();
 }
