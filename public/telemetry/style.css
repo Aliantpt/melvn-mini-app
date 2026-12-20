@@ -332,5 +332,5 @@ input[type=color]::-webkit-color-swatch { border: 0; border-radius: 6px; }
 #elapsed { font-variant-numeric:tabular-nums }
 #notice { display:block; margin-top:10px }
 @media(max-width:700px){ .top,#pilots { padding:10px; gap:6px } .top .brand span { display:none } #comparison { padding:10px } }
-#busy { align-content:center; gap:12px; z-index:2 }
-#conversion { text-align:center; padding:0 16px; overflow-wrap:anywhere; max-width:100% }
+.viewport:has(.busy:not([hidden])) .drop { visibility:hidden }
+.busy { z-index:2; background:var(--carbon) }

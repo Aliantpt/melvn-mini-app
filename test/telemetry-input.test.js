@@ -1,44 +1,36 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { prepareVideo } from '../public/telemetry/input.js';
+import { inspectFile } from '../public/telemetry/input.js';
 
-test('Проверка первого кадра до открытия сетки', async t => {
-  const original = new File(['test'], 'onboard.mp4', { type: 'video/mp4' });
-  let reads = 0;
-  let conversions = 0;
-  const initialDocument = globalThis.document;
-  const initialWorker = globalThis.Worker;
+test('Нативный импорт читает только метаданные исходного URL для H.264 и H.265', async t => {
+  const original = globalThis.document;
   t.after(() => {
-    if (initialDocument === undefined) delete globalThis.document;
-    else globalThis.document = initialDocument;
-    if (initialWorker === undefined) delete globalThis.Worker;
-    else globalThis.Worker = initialWorker;
+    if (original === undefined) delete globalThis.document;
+    else globalThis.document = original;
   });
+  const opened = [];
   globalThis.document = {
-    createElement: () => ({
-      duration: 5, videoWidth: 1920, videoHeight: 1080,
-      removeAttribute() {}, load() {},
-      set src(url) {
-        reads++;
-        if (reads === 2) return this.onerror();
-        if (reads === 4) this.videoWidth = 0;
-        this.onloadeddata();
-      },
-    }),
+    createElement(tag) {
+      assert.equal(tag, 'video');
+      return {
+        duration: 10, videoWidth: 1920, videoHeight: 1080,
+        removeAttribute() {}, load() {},
+        set src(url) {
+          assert.equal(this.preload, 'metadata');
+          opened.push(url);
+          this.onloadedmetadata();
+        },
+      };
+    },
   };
-  globalThis.Worker = class {
-    terminate() {}
-    postMessage() {
-      conversions++;
-      this.onmessage({ data: { blob: new Blob(['copy']) } });
-    }
-  };
-  for (const expected of [0, 1, 2]) {
-    const part = await prepareVideo(original, new AbortController().signal, () => {});
-    assert.equal(conversions, expected);
-    assert.equal(part.original || part.file, original);
-    assert.equal(part.width, 1920);
-    assert.equal(part.file.name, original.name);
-    URL.revokeObjectURL(part.url);
+  for (const codec of ['avc1', 'hvc1', 'hev1']) {
+    const file = new File(['test'], codec + '.mp4', { type: 'video/mp4' });
+    const result = await inspectFile(file, 'blob:' + codec);
+    assert.deepEqual(result, { width: 1920, height: 1080, duration: 10 });
   }
+  assert.deepEqual(opened, ['blob:avc1', 'blob:hvc1', 'blob:hev1']);
+});
+
+test('Пустой файл отклоняется до обращения к плееру', async () => {
+  await assert.rejects(inspectFile(new File([], 'empty.mp4'), 'blob:empty'), /пуст/);
 });
