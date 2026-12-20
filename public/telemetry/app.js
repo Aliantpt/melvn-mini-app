@@ -252,6 +252,7 @@ function renderVideoInfo(error) {
     (n === 1 ? '<dt>Файл</dt><dd>' + esc(S.segs[0].file.name) + '</dd>' : '<dt>Частей</dt><dd>' + n + '</dd>') +
     '<dt>Размер кадра</dt><dd>' + m.width + '×' + m.height + '</dd>' +
     '<dt>Длительность</dt><dd>' + fmtClock(m.duration, 0) + '</dd>' +
+    (m.codec ? '<dt>Кодек</dt><dd>' + esc(({ avc: 'H.264', hevc: 'H.265' })[m.codec] || m.codec) + '</dd>' : '') +
     '<dt>Кадров в секунду</dt><dd>' + (m.codec ? Math.round(m.fps * 100) / 100 : '…') + '</dd>' +
     '<dt>Вес</dt><dd>' + fmtSize(size) + '</dd>' +
     '</dl>' +
@@ -263,7 +264,7 @@ function renderVideoInfo(error) {
       '<button type="button" class="x" data-down="' + i + '"' + (i < n - 1 ? '' : ' disabled') + ' aria-label="Ниже">↓</button>' +
       '<button type="button" class="x" data-rm="' + i + '" aria-label="Убрать часть">×</button></span></li>').join('') + '</ol>' +
       '<p class="note">Части стоят по порядку записи камеры. Если порядок неверный, поправьте стрелками.</p>' : '') +
-    (S.segs.some(x => x.useFrames) ? '<div class="note">H.265 · Покадровое чтение оригинала. Предпросмотр этой дорожки без звука.</div>' : '') +
+    (S.segs.some(x => x.useFrames) ? '<div class="note">Покадровое чтение оригинала. Предпросмотр этой дорожки без звука.</div>' : '') +
     (mixed ? '<div class="warn">У частей разный размер кадра — в готовом видео они впишутся в кадр первой части.</div>' : '') +
     (m.decodable === false && comparing ? '<div class="note">Сравнение использует встроенный плеер браузера. Экспорт может занять больше времени.</div>' :
       m.decodable === false ? '<div class="warn">Видео в формате ' + esc(m.codec || '?') + ' браузер показывает, но не может пересобрать. Для экспорта откройте сайт в Chrome или Edge.</div>' : '');
@@ -331,8 +332,8 @@ async function loadSeg(i, local) {
       });
       return;
     } catch {
-      const { inspectHevc } = await import('./hevc.js?v=dev');
-      Object.assign(part, await inspectHevc(part.file));
+      const { inspectTracks } = await import('./hevc.js?v=dev');
+      Object.assign(part, await inspectTracks(part.file));
     }
   }
   resetPlayer();

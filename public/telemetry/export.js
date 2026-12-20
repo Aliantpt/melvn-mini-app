@@ -6,13 +6,15 @@ import {
   CanvasSink, VideoSampleSink, AudioSampleSink, CanvasSource, AudioSampleSource,
 } from './vendor/mediabunny.min.mjs';
 
+import { chooseTrack, enableSoftware } from './hevc.js?v=dev';
+
 const QUALITY = { medium: QUALITY_MEDIUM, high: QUALITY_HIGH, max: QUALITY_VERY_HIGH };
 
 // Сведения о видео: размер, длительность, частота кадров, кодек.
 export async function probeVideo(file) {
   const input = new Input({ source: new BlobSource(file), formats: ALL_FORMATS });
   try {
-    const vt = await input.getPrimaryVideoTrack();
+    const vt = await chooseTrack(input);
     if (!vt) return null;
     let fps = 0;
     try {
@@ -85,12 +87,12 @@ async function makeOutput(target) {
 }
 async function checkTrack(vt, name) {
   if (!vt) throw new Error('В файле ' + name + ' нет видео');
-  if (!(await vt.canDecode())) throw new Error('Браузер не умеет читать видео ' + name + ' (' + (vt.codec || 'неизвестный кодек') + '). Попробуйте Chrome или Edge, или перекодируйте видео в H.264.');
+  if (!(await vt.canDecode()) && !enableSoftware(vt.codec)) throw new Error('Браузер не умеет читать видео ' + name + ' (' + (vt.codec || 'неизвестный кодек') + '). Попробуйте Chrome или Edge, или перекодируйте видео в H.264.');
 }
 
 async function exportSingle(opts, part) {
   const input = new Input({ source: new BlobSource(part.file), formats: ALL_FORMATS });
-  const vt = await input.getPrimaryVideoTrack();
+  const vt = await chooseTrack(input);
   await checkTrack(vt, part.file.name);
   const { W, H } = outSize(vt, opts.height);
   const codec = await pickCodec(W, H);
@@ -148,7 +150,7 @@ async function exportSingle(opts, part) {
 // Несколько частей подряд: кадры и звук каждой части идут с её сдвигом на общей дорожке.
 async function exportConcat(opts, parts) {
   const inputs = parts.map((p) => new Input({ source: new BlobSource(p.file), formats: ALL_FORMATS }));
-  const vts = await Promise.all(inputs.map((i) => i.getPrimaryVideoTrack()));
+  const vts = await Promise.all(inputs.map(chooseTrack));
   for (let k = 0; k < parts.length; k++) await checkTrack(vts[k], parts[k].file.name);
   const { W, H } = outSize(vts[0], opts.height);
   const codec = await pickCodec(W, H);
@@ -256,7 +258,7 @@ export async function readFrameRate(part) {
   if (part.measuredFps) return part.measuredFps;
   const input = new Input({ source: new BlobSource(part.file), formats: ALL_FORMATS });
   try {
-    const track = await input.getPrimaryVideoTrack();
+    const track = await chooseTrack(input);
     if (!track) throw new Error('Нет видеодорожки в ' + part.file.name);
     const { averagePacketRate } = await track.computePacketStats(480);
     if (!Number.isFinite(averagePacketRate) || averagePacketRate <= 0) {
@@ -282,7 +284,7 @@ function waitForVideo(video, event, signal, name) {
     const ready = () => finish();
     const cancel = () => finish(signal.reason);
     const failed = () => finish(new Error('Не удалось прочитать «' + name +
-      '». Для H.265 нужна поддержка HEVC в браузере и системе.'));
+      '». Проверьте, доступен ли исходный файл.'));
     const timer = setTimeout(failed, 20000);
     video.addEventListener(event, ready);
     video.addEventListener('error', failed);
@@ -333,7 +335,7 @@ async function* playerFrames(part, times, signal, playing) {
 async function* decodedFrames(part, times) {
   const input = new Input({ source: new BlobSource(part.file), formats: ALL_FORMATS });
   try {
-    const track = await input.getPrimaryVideoTrack();
+    const track = await chooseTrack(input);
     await checkTrack(track, part.file.name);
     const origin = await track.getFirstTimestamp();
     const sink = new CanvasSink(track, { poolSize: 3 });
@@ -368,7 +370,7 @@ export async function* comparisonFrames(parts, start, end, first, count, fps, si
         }
       } catch (error) {
         if (signal.aborted) return;
-        if (!part.url) throw error;
+        if (!part.url || part.useFrames) throw error;
         part.usePlayer = true;
       }
     }

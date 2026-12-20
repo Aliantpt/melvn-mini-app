@@ -20,7 +20,7 @@ export async function inspectFile(file, url) {
     v.src = url;
   });
   if (meta?.width && meta.height && Number.isFinite(meta.duration) && meta.duration > 0) return meta;
-  // MP4 с HEVC иногда открывается как аудио без видеодорожки.
-  const { inspectHevc } = await import('./hevc.js?v=dev');
-  return inspectHevc(file);
+  // MP4 иногда открывается как аудио без видеодорожки.
+  const { inspectTracks } = await import('./hevc.js?v=dev');
+  return inspectTracks(file);
 }

@@ -12,3 +12,15 @@ tar -xzf "$archive" -C "$dest" --strip-components=2 \
   package/dist/libav-6.10.9.0-decoder-hevc.{mjs,wasm.mjs,wasm.wasm}
 tar -xzf "$archive" -C "$dest" --strip-components=1 \
   package/LICENSE.md package/THIRD-PARTY-LICENSES.txt
+
+# AVC software fallback is loaded by the browser only if native decoding fails.
+version=6.0.0-nightly.29.f420ff.ffmpeg.6.1.1
+curl --fail --silent --show-error --location --retry 3 \
+  "https://registry.npmjs.org/@uwx/libav.js-all/-/libav.js-all-$version.tgz" -o "$archive"
+echo "bd7bc2733de1b25330422740c6ff237bf2c79237dfaaea318d8b7f392e86c144  $archive" | sha256sum --check -
+dest=public/telemetry/vendor/avc
+mkdir -p "$dest"
+tar -xzf "$archive" -C "$dest" --strip-components=2 \
+  package/dist/libav-all.mjs "package/dist/libav-$version-all.wasm."{mjs,wasm}
+# Declare the worker URL explicitly. This ESM build otherwise tries Node's global.
+sed -i '1i var _scriptDir = import.meta.url;' "$dest/libav-$version-all.wasm.mjs"
