@@ -369,3 +369,7 @@ input[type=color]::-webkit-color-swatch { border: 0; border-radius: 6px; }
 #results caption { text-align:left; font-weight:700; margin:16px 0 5px }
 #results th, #results td { padding:6px 10px; border-bottom:1px solid var(--line) }
 #results th { color:var(--hint); font-weight:500 }
+
+#ghost-design summary { cursor:pointer; color:#46ded0; font-weight:650 }
+#ghost-design .checks { margin:14px 0 }
+#ghost-design .colors { margin:14px 0 }

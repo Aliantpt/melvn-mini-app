@@ -1,4 +1,5 @@
-import { ghostData, passedPoint } from './sectors.js?v=dev';
+import { drawComparison, position } from './ghost.js?v=dev';
+import { ghostData } from './sectors.js?v=dev';
 import { progress } from './loading.js?v=dev';
 import { fmtDelta, fmtLap, fmtClock, stateAt, totalTime } from './laps.js?v=dev';
 import { drawOverlay } from './overlay.js?v=dev';
@@ -50,58 +51,24 @@ function paint(ctx, img, entry, t, w, h, assets, fps) {
     const size = Math.round(w / 40);
     ctx.font = '600 ' + size + 'px Onest, sans-serif';
     const title = label + '  ·  ' + fmtLap(range.result) + (t + 1/fps >= range.duration - 1e-7 ? '  ·  Финиш' : '');
-    const x = size * 0.65;
-    const y = p.style.anchor?.startsWith('t') ? h - 2.5 * size : x;
+    const active = entry.ghost || (p.cuts.length && p.style.ghost.minis);
+    const available = active ? w * Math.min(0.49, 0.9 - p.style.ghost.size * 0.004) : w - 1.3*size;
+    const width = Math.min(available, ctx.measureText(title).width + 1.3*size);
+    const x = active && position(p)[1] === 'l' ? w - width - size*0.65 : size*0.65;
+    const bottom = active && position(p)[1] === 'c' ? position(p)[0] === 't' : p.style.anchor?.startsWith('t');
+    const y = bottom ? h - 2.5 * size : size*0.65;
     ctx.fillStyle = '#101011dc';
-    const available = entry.ghost ? w * 0.53 : w - 2*x;
-    ctx.fillRect(x, y, Math.min(available, ctx.measureText(title).width + 2*x), size * 1.8);
+    ctx.fillRect(x, y, width, size * 1.8);
     ctx.fillStyle = '#ff5a00';
     ctx.fillRect(x, y, 4, size * 1.8);
     ctx.fillStyle = 'white';
-    ctx.fillText(title, 2*x, y + 1.24*size, available - 2*x);
+    ctx.fillText(title, x + size*0.65, y + 1.24*size, width - 1.3*size);
   }
-  if (entry.ghost) drawGhost(ctx, entry, t, w, h, fps);
+  const end = t + 1/fps >= range.duration - 1e-7;
+  drawComparison(ctx, w, h, p, end ? range.end - 0.000001 : range.start + t, entry, end);
 }
 
 const tone = d => d == null || Math.abs(d) < 0.0005 ? '#fff' : d < 0 ? '#3ddc84' : '#ff7378';
-
-function drawGhost(ctx, entry, time, w, h, fps) {
-  const { ghost, isReference, range, p } = entry;
-  const end = time + 1/fps >= range.duration - 1e-7;
-  const point = passedPoint(ghost.points, end ? range.duration : time);
-  const size = w / 40;
-  const left = w * 0.57, width = w - left - size * 0.65;
-  const rows = [];
-  if (isReference) {
-    rows.push(['GHOST', 'ЭТАЛОН', '#46ded0']);
-    if (point) rows.push([point.index ? 'К' + point.lap + ' · S' + point.index : 'Круг ' + point.lap, fmtLap(point.duration)]);
-  } else {
-    const delta = point ? point.delta : ghost.total;
-    const label = !point ? 'Итог' : end && ghost.equalDistance ? 'Финиш' : 'От старта';
-    rows.push([label, delta == null ? '—' : fmtDelta(delta), tone(delta)]);
-    if (point?.sector) rows.push(['К' + point.lap + ' · S' + point.sector, fmtDelta(point.splitDelta), tone(point.splitDelta)]);
-    else if (point?.lapDelta != null) rows.push(['Круг ' + point.lap, fmtDelta(point.lapDelta), tone(point.lapDelta)]);
-    else if (!point) rows.push(['До отсечки', '—']);
-    else rows.push(['Круг ' + point.lap, 'Нет пары']);
-  }
-  const height = size * (rows.length * 1.45 + 0.55);
-  const y = p.style.anchor?.startsWith('t') ? h - height - size * 0.65 : size * 0.65;
-  ctx.fillStyle = '#101011e8';
-  ctx.fillRect(left, y, width, height);
-  ctx.fillStyle = '#46ded0';
-  ctx.fillRect(left, y, size * 0.15, height);
-  rows.forEach(([key, value, color], i) => {
-    const line = y + size * (1.3 + i * 1.45);
-    ctx.textAlign = 'left';
-    ctx.font = '600 ' + size * 0.92 + 'px Onest, sans-serif';
-    ctx.fillStyle = '#d5d5db';
-    ctx.fillText(key, left + size * 0.65, line, width * 0.48);
-    ctx.textAlign = 'right';
-    ctx.font = '700 ' + size * 1.12 + 'px Onest, sans-serif';
-    ctx.fillStyle = color || '#fff';
-    ctx.fillText(value, left + width - size * 0.65, line, width * 0.42);
-  });
-}
 
 function setupGhost(entries, whole) {
   const enabled = $('ghost').checked;

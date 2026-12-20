@@ -3,6 +3,11 @@
 import { fmtLap, fmtDelta } from './laps.js?v=dev';
 
 export const DEFAULT_STYLE = {
+  ghost: {
+    anchor: 'auto', marginX: 2, marginY: 3, size: 100, radius: 14, font: 'Onest',
+    text: '#ffffff', panel: '#101011', panelAlpha: 90, accent: '#46ded0',
+    faster: '#3ddc84', slower: '#ff7378', minis: true, split: true, times: true,
+  },
   layout: 'card',         // card — карточка, bar — полоса, mini — только цифры
   anchor: 'bl',           // tl tc tr ml mc mr bl bc br
   marginX: 3,             // отступ от края, % ширины кадра
@@ -36,7 +41,7 @@ export const DEFAULT_STYLE = {
 export function mergeStyle(s) {
   const d = DEFAULT_STYLE;
   s = s || {};
-  return Object.assign({}, d, s, { show: Object.assign({}, d.show, s.show), labels: Object.assign({}, d.labels, s.labels) });
+  return Object.assign({}, d, s, { ghost: { ...d.ghost, ...s.ghost }, show: Object.assign({}, d.show, s.show), labels: Object.assign({}, d.labels, s.labels) });
 }
 
 const FLASH = 3; // секунд подсветки после пересечения линии
