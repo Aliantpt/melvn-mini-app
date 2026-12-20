@@ -1,5 +1,5 @@
+import { inspectFile } from './input.js?v=dev';
 // M-ELVN · телеметрия на видео. Главный файл страницы: состояние, шаги, предпросмотр и экспорт.
-import { prepareVideo } from './input.js?v=dev';
 import { parseLapTime, fmtLap, fmtClock, fitMarkers, fitRatio, stateAt, moveMarker, bestOf, totalTime } from './laps.js?v=dev';
 import { normalizeHeatUrl, fetchHeat, parseHeat } from './heat.js?v=dev';
 import { drawOverlay, DEFAULT_STYLE, mergeStyle } from './overlay.js?v=dev';
@@ -31,7 +31,8 @@ let S = {
   customFonts: [],
 };
 
-const video = $('#video');
+const nativeVideo = $('#video');
+let video = nativeVideo;
 const pv = $('#preview');
 const pctx = pv.getContext('2d');
 const assets = { logo: new Image() };
@@ -68,7 +69,7 @@ $$('#steps button').forEach((b) => (b.onclick = () => showStep(b.dataset.step)))
 
 // ---- Сохранение работы в браузере ----
 // Работа запоминается по набору файлов: имя и размер каждой части.
-const projKey = () => (S.segs.length ? 'tele:proj:' + S.segs.map((x) => x.file.name + ':' + (x.original || x.file).size).join('|') : '');
+const projKey = () => (S.segs.length ? 'tele:proj:' + S.segs.map((x) => x.file.name + ':' + x.file.size).join('|') : '');
 let saveTimer = 0;
 function saveProject() {
   clearTimeout(saveTimer);
@@ -123,37 +124,24 @@ async function openVideos(files, append) {
   const vids = files.filter(isVideoFile);
   if (!vids.length) return toast('Это не видео. Выберите файлы MP4 или MOV.', true);
   const prevKey = projKey();
-  const known = append ? S.segs.map((x) => x.original || x.file) : [];
+  const known = append ? S.segs.map((x) => x.file) : [];
   const fresh = vids.filter((f) => !known.some((k) => k.name === f.name && k.size === f.size));
   const list = sortParts(known.concat(fresh));
   $('#busy').hidden = false;
   const segs = [];
-  const controller = new AbortController();
-  const status = $('#conversion');
-  $('#cancel-conversion').onclick = () => controller.abort();
-  let current;
-  try {
-    for (const f of list) {
-      current = f;
-      const old = S.segs.find(x => (x.original || x.file) === f);
-      if (old) { segs.push(old); continue; }
-      const part = await prepareVideo(f, controller.signal, percent => {
-        status.hidden = false;
-        $('#conversion-text').textContent = 'Локальная копия H.264 · ' + f.name +
-          (percent == null ? ' · подготовка…' : ' · ' + percent + '%');
-      });
-      segs.push(part);
-      controller.signal.throwIfAborted();
-      status.hidden = true;
+  for (const f of list) {
+    const old = S.segs.find((x) => x.file === f);
+    if (old) { segs.push(old); continue; }
+    const url = URL.createObjectURL(f);
+    try {
+      const m = await inspectFile(f, url);
+      segs.push({ file: f, url, ...m });
+    } catch (e) {
+      URL.revokeObjectURL(url);
+      segs.forEach((x) => { if (!S.segs.includes(x)) URL.revokeObjectURL(x.url); });
+      $('#busy').hidden = true;
+      return toast('«' + f.name + '». ' + e.message, true);
     }
-  } catch (error) {
-    segs.forEach(x => { if (!S.segs.includes(x)) URL.revokeObjectURL(x.url); });
-    $('#busy').hidden = true;
-    if (controller.signal.aborted) return toast('Подготовка отменена');
-    return toast('«' + current.name + '». ' + error.message, true);
-  } finally {
-    status.hidden = true;
-    $('#cancel-conversion').onclick = null;
   }
   await setSegments(segs, prevKey);
 }
@@ -168,8 +156,7 @@ async function setSegments(segs, prevKey) {
   if (!segs.length) {
     S.meta = null;
     cur = -1;
-    video.removeAttribute('src');
-    video.load();
+    resetPlayer();
     $('#drop').hidden = false;
     $('#busy').hidden = true;
     renderVideoInfo();
@@ -189,7 +176,8 @@ async function setSegments(segs, prevKey) {
   } catch (e) {
     $('#busy').hidden = true;
     S.meta = null;
-    renderVideoInfo('Браузер не может показать это видео. Чаще всего так бывает с H.265 (HEVC): откройте сайт в Chrome или Edge, либо включите на камере запись в H.264.');
+    renderVideoInfo('Не удалось открыть запись. ' + e.message);
+    $('#drop').hidden = false;
     return;
   }
   video.muted = $('#mute').classList.contains('muted');
@@ -275,7 +263,7 @@ function renderVideoInfo(error) {
       '<button type="button" class="x" data-down="' + i + '"' + (i < n - 1 ? '' : ' disabled') + ' aria-label="Ниже">↓</button>' +
       '<button type="button" class="x" data-rm="' + i + '" aria-label="Убрать часть">×</button></span></li>').join('') + '</ol>' +
       '<p class="note">Части стоят по порядку записи камеры. Если порядок неверный, поправьте стрелками.</p>' : '') +
-    (S.segs.some(x => x.original) ? '<div class="note">Используется локальная копия H.264. Исходная запись сохранена без изменений.</div>' : '') +
+    (S.segs.some(x => x.useFrames) ? '<div class="note">H.265 · Покадровое чтение оригинала. Предпросмотр этой дорожки без звука.</div>' : '') +
     (mixed ? '<div class="warn">У частей разный размер кадра — в готовом видео они впишутся в кадр первой части.</div>' : '') +
     (m.decodable === false && comparing ? '<div class="note">Сравнение использует встроенный плеер браузера. Экспорт может занять больше времени.</div>' :
       m.decodable === false ? '<div class="warn">Видео в формате ' + esc(m.codec || '?') + ' браузер показывает, но не может пересобрать. Для экспорта откройте сайт в Chrome или Edge.</div>' : '');
@@ -313,19 +301,46 @@ function segAt(t) {
   const i = S.segs.findIndex((x) => t < x.offset + x.duration);
   return i < 0 ? S.segs.length - 1 : i;
 }
-function loadSeg(i, local) {
-  return new Promise((resolve, reject) => {
-    if (i === cur) { video.currentTime = local; resolve(); return; }
-    cur = i;
-    video.onloadeddata = () => { video.onloadeddata = null; video.onerror = null; video.currentTime = local; resolve(); };
-    video.onerror = () => { video.onerror = null; reject(new Error('decode')); };
-    video.src = S.segs[i].url;
-  });
+function resetPlayer() {
+  if (video !== nativeVideo) video.dispose();
+  video = nativeVideo;
+  video.onloadeddata = video.onerror = null;
+  video.removeAttribute('src');
+  video.load();
 }
-// Часть закончилась — сразу играем следующую.
-video.addEventListener('ended', () => {
-  if (cur >= 0 && cur < S.segs.length - 1) loadSeg(cur + 1, 0).then(() => video.play().catch(() => {}));
-});
+
+async function loadSeg(i, local) {
+  if (i === cur) { video.currentTime = local; return; }
+  const part = S.segs[i];
+  cur = i;
+  if (video !== nativeVideo) resetPlayer();
+  if (!part.useFrames) {
+    try {
+      await new Promise((resolve, reject) => {
+        video.onloadeddata = () => {
+          video.onloadeddata = video.onerror = null;
+          if (!video.videoWidth) return reject(new Error('Нет видеокадра'));
+          video.currentTime = local;
+          resolve();
+        };
+        video.onerror = () => {
+          video.onloadeddata = video.onerror = null;
+          reject(new Error('Не удалось прочитать кадр'));
+        };
+        video.src = part.url;
+      });
+      return;
+    } catch {
+      const { inspectHevc } = await import('./hevc.js?v=dev');
+      Object.assign(part, await inspectHevc(part.file));
+    }
+  }
+  resetPlayer();
+  const { FramePlayer } = await import('./hevc.js?v=dev');
+  video = new FramePlayer(error => toast(error.message, true));
+  listen(video);
+  await video.open(part, local);
+}
 
 // ---- Предпросмотр ----
 function sizePreview() {
@@ -362,11 +377,11 @@ function drawVideoFrame(ctx, W, H) {
   const vw = video.videoWidth;
   const vh = video.videoHeight;
   if (!vw || !vh) return;
-  if (Math.abs(vw / vh - W / H) < 0.01) { ctx.drawImage(video, 0, 0, W, H); return; }
+  if (Math.abs(vw / vh - W / H) < 0.01) { ctx.drawImage(video.image || video, 0, 0, W, H); return; }
   const k = Math.min(W / vw, H / vh);
   ctx.fillStyle = '#000';
   ctx.fillRect(0, 0, W, H);
-  ctx.drawImage(video, (W - vw * k) / 2, (H - vh * k) / 2, vw * k, vh * k);
+  ctx.drawImage(video.image || video, (W - vw * k) / 2, (H - vh * k) / 2, vw * k, vh * k);
 }
 
 let lastLapRow = -2;
@@ -402,9 +417,17 @@ function loop() {
   timeline.follow(curTime());
   requestAnimationFrame(loop);
 }
-video.addEventListener('play', () => { $('#play').classList.add('playing'); requestAnimationFrame(loop); });
-video.addEventListener('pause', () => { $('#play').classList.remove('playing'); renderFrame(); });
-video.addEventListener('seeked', () => renderFrame());
+function listen(player) {
+  player.addEventListener('play', () => { $('#play').classList.add('playing'); requestAnimationFrame(loop); });
+  player.addEventListener('pause', () => { $('#play').classList.remove('playing'); renderFrame(); });
+  player.addEventListener('seeked', () => renderFrame());
+  player.addEventListener('ended', () => {
+    if (player === video && cur >= 0 && cur < S.segs.length - 1) {
+      loadSeg(cur + 1, 0).then(() => video.play()).catch(e => toast(e.message, true));
+    }
+  });
+}
+listen(nativeVideo);
 
 // ---- Управление воспроизведением ----
 function seek(t) {
@@ -1070,8 +1093,7 @@ async function activate(p) {
   Object.assign(S, { time: curTime(), url: $('#heat-url').value, number: $('#heat-kart').value, times: $('#times').value });
   S = p;
   cur = -1;
-  video.removeAttribute('src');
-  video.load();
+  resetPlayer();
   pctx.clearRect(0, 0, pv.width, pv.height);
   $('#heat-url').value = p.url || '';
   $('#heat-kart').value = p.number || '';
