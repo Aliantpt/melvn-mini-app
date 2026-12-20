@@ -45,3 +45,47 @@ test('Дробная частота не округляется до целой'
   assert.ok(Math.abs(fps - 60000 / 1001) < 1e-9);
   assert.equal(frameCount(1001, fps), 60000);
 });
+
+test('Плеер продолжает сравнение без WebCodecs и учитывает смещение частей', async t => {
+  const { comparisonFrames } = await import('../public/telemetry/export.js');
+  const drawn = [];
+  let released = 0;
+  class Player extends EventTarget {
+    videoWidth = 320;
+    videoHeight = 180;
+    duration = 1;
+    time = 0;
+    set src(url) {
+      this.url = url;
+      queueMicrotask(() => this.dispatchEvent(new Event('loadeddata')));
+    }
+    get currentTime() { return this.time; }
+    set currentTime(value) {
+      this.time = value;
+      queueMicrotask(() => this.dispatchEvent(new Event('seeked')));
+    }
+    pause() {}
+    removeAttribute() { released++; }
+    load() {}
+  }
+  const original = globalThis.document;
+  t.after(() => {
+    if (original === undefined) delete globalThis.document;
+    else globalThis.document = original;
+  });
+  globalThis.document = {
+    createElement: tag => tag === 'video' ? new Player() : {
+      getContext: () => ({ drawImage: v => drawn.push([v.url, v.currentTime]) }),
+    },
+  };
+  // Контейнер намеренно не читается библиотекой, плеер уже принял URL.
+  const parts = [0, 1].map(offset => ({
+    file: new File(['invalid'], 'part.mp4'), url: 'blob:' + offset, offset, duration: 1,
+  }));
+  const controller = new AbortController();
+  const frames = comparisonFrames(parts, 0.5, 1.5, 1, 4, 4, controller.signal);
+  for await (const frame of frames) assert.equal(frame.width, 320);
+  assert.deepEqual(drawn, [['blob:0', 0.75], ['blob:1', 0], ['blob:1', 0.25]]);
+  assert.ok(parts.every(part => part.usePlayer));
+  assert.equal(released, 2);
+});

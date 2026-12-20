@@ -267,33 +267,120 @@ export async function readFrameRate(part) {
   } finally { input.dispose(); }
 }
 
-// Последовательное декодирование без перемотки на каждом кадре.
-// В памяти остаются только текущая часть и последний кадр каждого пилота.
-export async function* comparisonFrames(parts, start, end, first, count, fps, signal) {
+// Обычный плеер и WebCodecs могут поддерживать разные профили HEVC.
+// Для файлов, уже открытых в редакторе, используем тот же локальный URL.
+function waitForVideo(video, event, signal, name) {
+  return new Promise((resolve, reject) => {
+    const finish = error => {
+      clearTimeout(timer);
+      video.removeEventListener(event, ready);
+      video.removeEventListener('error', failed);
+      signal.removeEventListener('abort', cancel);
+      if (error) reject(error);
+      else resolve();
+    };
+    const ready = () => finish();
+    const cancel = () => finish(signal.reason);
+    const failed = () => finish(new Error('Не удалось прочитать «' + name +
+      '». Для H.265 нужна поддержка HEVC в браузере и системе.'));
+    const timer = setTimeout(failed, 20000);
+    video.addEventListener(event, ready);
+    video.addEventListener('error', failed);
+    signal.addEventListener('abort', cancel);
+    if (signal.aborted) cancel();
+  });
+}
+
+async function* playerFrames(part, times, signal, playing) {
+  const v = document.createElement('video');
+  v.muted = true;
+  v.playsInline = true;
+  v.preload = 'auto';
+  const wait = event => waitForVideo(v, event, signal, part.file.name);
+  try {
+    const ready = wait('loadeddata');
+    v.src = part.url;
+    await ready;
+    if (!v.videoWidth) throw new Error('Нет изображения в «' + part.file.name + '»');
+    // Фиксируем кадр отдельно, чтобы после финиша он остался на экране.
+    const canvas = document.createElement('canvas');
+    canvas.width = v.videoWidth;
+    canvas.height = v.videoHeight;
+    const ctx = canvas.getContext('2d', { alpha: false });
+    let running = false;
+    for (const time of times) {
+      signal.throwIfAborted();
+      const target = Math.min(time, Math.max(0, v.duration - 0.0001));
+      // При экспорте и перемотке всегда ждём именно запрошенный кадр.
+      if (Math.abs(v.currentTime - target) > (running ? 0.06 : 0.000001)) {
+        v.currentTime = target;
+        await wait('seeked');
+      }
+      ctx.drawImage(v, 0, 0);
+      if (playing && !running) {
+        running = true;
+        v.play().catch(() => { running = false; });
+      }
+      yield canvas;
+    }
+  } finally {
+    v.pause();
+    v.removeAttribute('src');
+    v.load();
+  }
+}
+
+async function* decodedFrames(part, times) {
+  const input = new Input({ source: new BlobSource(part.file), formats: ALL_FORMATS });
+  try {
+    const track = await input.getPrimaryVideoTrack();
+    await checkTrack(track, part.file.name);
+    const origin = await track.getFirstTimestamp();
+    const sink = new CanvasSink(track, { poolSize: 3 });
+    function* timestamps() {
+      for (const time of times) yield origin + time;
+    }
+    for await (const frame of sink.canvasesAtTimestamps(timestamps())) {
+      if (!frame) throw new Error('Пропущен кадр в ' + part.file.name);
+      yield frame.canvas;
+    }
+  } finally { input.dispose(); }
+}
+
+export async function* comparisonFrames(parts, start, end, first, count, fps, signal, playing = false) {
   let n = first;
   let last;
   for (const part of parts) {
     const stop = Math.min(end, part.offset + part.duration);
     if (start + n / fps >= stop || n >= count) continue;
-    const input = new Input({ source: new BlobSource(part.file), formats: ALL_FORMATS });
-    try {
-      const track = await input.getPrimaryVideoTrack();
-      await checkTrack(track, part.file.name);
-      const origin = await track.getFirstTimestamp();
-      const sink = new CanvasSink(track, { poolSize: 3 });
-      function* timestamps() {
-        for (let i = n; i < count && start + i / fps < stop && !signal.aborted; i++) {
-          yield origin + Math.max(0, start + i / fps - part.offset);
+    function* times() {
+      for (let i = n; i < count && start + i / fps < stop && !signal.aborted; i++) {
+        yield Math.max(0, start + i / fps - part.offset);
+      }
+    }
+    if (!part.usePlayer) {
+      try {
+        for await (const frame of decodedFrames(part, times())) {
+          if (signal.aborted) return;
+          last = frame;
+          n++;
+          yield frame;
         }
-      }
-      for await (const frame of sink.canvasesAtTimestamps(timestamps())) {
+      } catch (error) {
         if (signal.aborted) return;
-        if (frame) last = frame.canvas;
-        if (!last) throw new Error('Не удалось прочитать кадр ' + part.file.name);
-        n++;
-        yield last;
+        if (!part.url) throw error;
+        part.usePlayer = true;
       }
-    } finally { input.dispose(); }
+    }
+    // Декодер может отказать в середине файла или закончить поток раньше.
+    // Продолжаем с первого ещё не выданного кадра, без сдвига таймлайна.
+    if (!signal.aborted && n < count && start + n / fps < stop) {
+      for await (const frame of playerFrames(part, times(), signal, playing)) {
+        last = frame;
+        n++;
+        yield frame;
+      }
+    }
   }
   while (n++ < count && !signal.aborted) yield last;
 }
