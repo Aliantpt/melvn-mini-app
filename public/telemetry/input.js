@@ -1,16 +1,20 @@
 // Общий импорт для обоих режимов. Сам файл уже доступен плееру по blob URL.
-export async function inspectFile(file, url) {
+export async function inspectFile(file, url, player = null) {
   if (!file.size) throw new Error('Файл пуст');
   const meta = await new Promise(resolve => {
-    const v = document.createElement('video');
+    const v = player || document.createElement('video');
     v.preload = 'metadata';
     v.muted = true;
-    const timer = setTimeout(() => done(null), 15000);
+    const timer = setTimeout(() => done(null), 5000);
     function done(value) {
       clearTimeout(timer);
       v.onloadedmetadata = v.onerror = null;
-      v.removeAttribute('src');
-      v.load();
+      if (!player || !value?.width || !value.height) {
+        v.removeAttribute('src');
+        v.load();
+      } else {
+        v.preload = 'auto';
+      }
       resolve(value);
     }
     v.onloadedmetadata = () => done({

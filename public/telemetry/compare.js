@@ -1,4 +1,6 @@
-import { fmtLap, fmtClock, stateAt, totalTime } from './laps.js?v=dev';
+import { ghostData, passedPoint } from './sectors.js?v=dev';
+import { progress } from './loading.js?v=dev';
+import { fmtDelta, fmtLap, fmtClock, stateAt, totalTime } from './laps.js?v=dev';
 import { drawOverlay } from './overlay.js?v=dev';
 import { readFrameRate, comparisonFrames, pickTarget, saveComparison } from './export.js?v=dev';
 
@@ -51,17 +53,113 @@ function paint(ctx, img, entry, t, w, h, assets, fps) {
     const x = size * 0.65;
     const y = p.style.anchor?.startsWith('t') ? h - 2.5 * size : x;
     ctx.fillStyle = '#101011dc';
-    ctx.fillRect(x, y, Math.min(w - 2*x, ctx.measureText(title).width + 2*x), size * 1.8);
+    const available = entry.ghost ? w * 0.53 : w - 2*x;
+    ctx.fillRect(x, y, Math.min(available, ctx.measureText(title).width + 2*x), size * 1.8);
     ctx.fillStyle = '#ff5a00';
     ctx.fillRect(x, y, 4, size * 1.8);
     ctx.fillStyle = 'white';
-    ctx.fillText(title, 2*x, y + 1.24*size, w - 4*x);
+    ctx.fillText(title, 2*x, y + 1.24*size, available - 2*x);
   }
+  if (entry.ghost) drawGhost(ctx, entry, t, w, h, fps);
+}
+
+const tone = d => d == null || Math.abs(d) < 0.0005 ? '#fff' : d < 0 ? '#3ddc84' : '#ff7378';
+
+function drawGhost(ctx, entry, time, w, h, fps) {
+  const { ghost, isReference, range, p } = entry;
+  const end = time + 1/fps >= range.duration - 1e-7;
+  const point = passedPoint(ghost.points, end ? range.duration : time);
+  const size = w / 40;
+  const left = w * 0.57, width = w - left - size * 0.65;
+  const rows = [];
+  if (isReference) {
+    rows.push(['GHOST', 'ЭТАЛОН', '#46ded0']);
+    if (point) rows.push([point.index ? 'К' + point.lap + ' · S' + point.index : 'Круг ' + point.lap, fmtLap(point.duration)]);
+  } else {
+    const delta = point ? point.delta : ghost.total;
+    const label = !point ? 'Итог' : end && ghost.equalDistance ? 'Финиш' : 'От старта';
+    rows.push([label, delta == null ? '—' : fmtDelta(delta), tone(delta)]);
+    if (point?.sector) rows.push(['К' + point.lap + ' · S' + point.sector, fmtDelta(point.splitDelta), tone(point.splitDelta)]);
+    else if (point?.lapDelta != null) rows.push(['Круг ' + point.lap, fmtDelta(point.lapDelta), tone(point.lapDelta)]);
+    else if (!point) rows.push(['До отсечки', '—']);
+    else rows.push(['Круг ' + point.lap, 'Нет пары']);
+  }
+  const height = size * (rows.length * 1.45 + 0.55);
+  const y = p.style.anchor?.startsWith('t') ? h - height - size * 0.65 : size * 0.65;
+  ctx.fillStyle = '#101011e8';
+  ctx.fillRect(left, y, width, height);
+  ctx.fillStyle = '#46ded0';
+  ctx.fillRect(left, y, size * 0.15, height);
+  rows.forEach(([key, value, color], i) => {
+    const line = y + size * (1.3 + i * 1.45);
+    ctx.textAlign = 'left';
+    ctx.font = '600 ' + size * 0.92 + 'px Onest, sans-serif';
+    ctx.fillStyle = '#d5d5db';
+    ctx.fillText(key, left + size * 0.65, line, width * 0.48);
+    ctx.textAlign = 'right';
+    ctx.font = '700 ' + size * 1.12 + 'px Onest, sans-serif';
+    ctx.fillStyle = color || '#fff';
+    ctx.fillText(value, left + width - size * 0.65, line, width * 0.42);
+  });
+}
+
+function setupGhost(entries, whole) {
+  const enabled = $('ghost').checked;
+  const select = $('reference');
+  const last = Number(select.value);
+  select.replaceChildren();
+  for (const { p, label } of entries) {
+    const name = label + (whole ? '' : ' · круг ' + (p.selected + 1));
+    select.add(new Option(name, p.id, false, p.id === last));
+  }
+  const reference = entries.find(e => e.p.id === Number(select.value)) || entries[0];
+  select.value = reference.p.id;
+  $('reference-field').hidden = $('ghost-hint').hidden = !enabled;
+  $('ghost-warning').hidden = true;
+  $('splits').hidden = !enabled;
+  $('results').replaceChildren();
+  if (!enabled) return;
+  const warnings = new Set();
+  for (const entry of entries) {
+    const data = ghostData(entry.p, reference.p, whole);
+    entry.ghost = data;
+    entry.isReference = entry === reference;
+    if (data.mismatch) warnings.add(entry.label + ' · На кругах с разным числом границ доступна только дельта на финише круга.');
+    if (!data.equalDistance) warnings.add('Число кругов различается. Общий итог заезда не сравнивается.');
+    const table = document.createElement('table');
+    table.createCaption().textContent = entry.label + (entry.isReference ? ' · Эталон' : '');
+    const head = table.createTHead().insertRow();
+    for (const label of ['Круг', 'Сектор', 'Время', 'Δ сектора', 'Δ круга', 'Δ от старта']) {
+      const th = document.createElement('th');
+      th.textContent = label;
+      head.append(th);
+    }
+    const body = table.createTBody();
+    for (const point of data.points) {
+      const tr = body.insertRow();
+      tr.insertCell().textContent = point.lap;
+      tr.insertCell().textContent = point.index ? 'S' + point.index : 'Весь круг';
+      tr.insertCell().textContent = fmtLap(point.duration);
+      for (const d of [point.splitDelta, point.lapDelta, point.delta]) {
+        const cell = tr.insertCell();
+        cell.textContent = entry.isReference || d == null ? '—' : fmtDelta(d);
+        cell.style.color = tone(d);
+      }
+    }
+    $('results').append(table);
+  }
+  $('ghost-warning').textContent = [...warnings].join(' ');
+  $('ghost-warning').hidden = !warnings.size;
 }
 
 export async function compare(pilots, title, assets, download, tabsChanged) {
+  let done = 0;
+  const total = pilots.reduce((n, p) => n + p.segs.length, 0);
   await Promise.all(pilots.map(async p => {
-    for (const part of p.segs) await readFrameRate(part);
+    for (const part of p.segs) {
+      await readFrameRate(part);
+      progress(95 * ++done / total, 'Проверяем частоту кадров · ' + done + ' из ' + total);
+    }
   }));
   let fps, hint;
   const dialog = $('comparison'), canvas = $('mosaic'), ctx = canvas.getContext('2d');
@@ -171,6 +269,7 @@ export async function compare(pilots, title, assets, download, tabsChanged) {
       return { p, range: interval(p, whole), label, info: { name: label, kart: p.kart,
         heatBest: p.heat?.best, maxLap: Math.max(...p.laps.map(l => l.t)) } };
     });
+    setupGhost(entries, whole);
     grid = geometry(entries.length, $('layout').value);
     tile.width = grid.w;
     tile.height = grid.h;
@@ -196,6 +295,7 @@ export async function compare(pilots, title, assets, download, tabsChanged) {
   }
   run.onclick = () => playing ? stop() : preview(true);
   cursor.oninput = () => preview();
+  $('ghost').onchange = $('reference').onchange = () => refresh(false);
   $('scope').onchange = () => refresh();
   $('layout').onchange = () => refresh(false);
   $('names').onchange = $('hud').onchange = () => { if (!run.disabled) preview(); };

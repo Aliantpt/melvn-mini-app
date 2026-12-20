@@ -24,3 +24,10 @@ tar -xzf "$archive" -C "$dest" --strip-components=2 \
   package/dist/libav-all.mjs "package/dist/libav-$version-all.wasm."{mjs,wasm}
 # Declare the worker URL explicitly. This ESM build otherwise tries Node's global.
 sed -i '1i var _scriptDir = import.meta.url;' "$dest/libav-$version-all.wasm.mjs"
+
+# Serve as .bin so the hosting provider does not decompress the payload
+# before the client counts the bytes. Keep raw WASM for older browsers.
+for codec in avc hevc; do
+  dir="public/telemetry/vendor/$codec"
+  gzip -9cn "$dir"/*.wasm > "$dir/decoder.bin"
+done

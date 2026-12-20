@@ -1,3 +1,5 @@
+import { lapAt, placeCut, splitLap } from './sectors.js?v=dev';
+import { beginLoading, progress, endLoading } from './loading.js?v=dev';
 import { inspectFile } from './input.js?v=dev';
 // M-ELVN · телеметрия на видео. Главный файл страницы: состояние, шаги, предпросмотр и экспорт.
 import { parseLapTime, fmtLap, fmtClock, fitMarkers, fitRatio, stateAt, moveMarker, bestOf, totalTime } from './laps.js?v=dev';
@@ -14,6 +16,7 @@ const store = {
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } },
 };
 
+let comparing = false;
 let S = {
   segs: [],           // части видео подряд: { file, url, duration, offset, width, height }
   meta: null,         // { width, height, duration, fps, codec, decodable }
@@ -22,6 +25,7 @@ let S = {
   driver: null,       // столбец заезда с выбранным картом
   laps: [],
   origLaps: [],
+  cuts: [],
   markers: [],
   trim: { a: null, b: null }, // обрезка: что войдёт в готовое видео (время на общей дорожке)
   style: mergeStyle(store.get('tele:style')),
@@ -78,7 +82,7 @@ function saveProject() {
 function persist() {
   saveTimer = 0;
   const k = projKey();
-  const data = { heatUrl: $('#heat-url').value, heat: S.heat, kart: S.kart, laps: S.laps, origLaps: S.origLaps, markers: S.markers, trim: S.trim };
+  const data = { heatUrl: $('#heat-url').value, heat: S.heat, kart: S.kart, laps: S.laps, origLaps: S.origLaps, markers: S.markers, cuts: S.cuts, trim: S.trim };
   store.set('tele:last', { heatUrl: data.heatUrl, kart: S.kart });
   if (k && store.set(k, data)) flashSaved();
 }
@@ -127,19 +131,22 @@ async function openVideos(files, append) {
   const known = append ? S.segs.map((x) => x.file) : [];
   const fresh = vids.filter((f) => !known.some((k) => k.name === f.name && k.size === f.size));
   const list = sortParts(known.concat(fresh));
-  $('#busy').hidden = false;
+  beginLoading(list[0].name);
   const segs = [];
   for (const f of list) {
+    if (list.length > 1) progress(20 * segs.length / list.length, 'Читаем часть ' + (segs.length + 1) + ' из ' + list.length);
     const old = S.segs.find((x) => x.file === f);
     if (old) { segs.push(old); continue; }
     const url = URL.createObjectURL(f);
     try {
-      const m = await inspectFile(f, url);
+      // При первом открытии используем один плеер для метаданных и показа.
+      const reuse = !S.meta && video === nativeVideo && !segs.length;
+      const m = await inspectFile(f, url, reuse ? nativeVideo : null);
       segs.push({ file: f, url, ...m });
     } catch (e) {
       URL.revokeObjectURL(url);
       segs.forEach((x) => { if (!S.segs.includes(x)) URL.revokeObjectURL(x.url); });
-      $('#busy').hidden = true;
+      endLoading();
       return toast('«' + f.name + '». ' + e.message, true);
     }
   }
@@ -147,7 +154,8 @@ async function openVideos(files, append) {
 }
 
 async function setSegments(segs, prevKey) {
-  $('#busy').hidden = !segs.length;
+  if (segs.length && $('#busy').hidden) beginLoading(segs[0].file.name);
+  if (segs.length) progress(20, 'Открываем видео');
   const wasPlaying = !video.paused;
   video.pause();
   S.segs.forEach((x) => { if (!segs.includes(x)) URL.revokeObjectURL(x.url); });
@@ -158,7 +166,7 @@ async function setSegments(segs, prevKey) {
     cur = -1;
     resetPlayer();
     $('#drop').hidden = false;
-    $('#busy').hidden = true;
+    endLoading();
     renderVideoInfo();
     markSteps();
     timeline.draw();
@@ -174,7 +182,7 @@ async function setSegments(segs, prevKey) {
   try {
     await loadSeg(0, 0);
   } catch (e) {
-    $('#busy').hidden = true;
+    endLoading();
     S.meta = null;
     renderVideoInfo('Не удалось открыть запись. ' + e.message);
     $('#drop').hidden = false;
@@ -183,7 +191,7 @@ async function setSegments(segs, prevKey) {
   video.muted = $('#mute').classList.contains('muted');
   const first = S.meta;
   S.meta = { width: segs[0].width, height: segs[0].height, duration: off, fps: first ? first.fps : 30, codec: first ? first.codec : '', decodable: first ? first.decodable : null };
-  $('#busy').hidden = true;
+  endLoading();
   $('#drop').hidden = true;
 
   // Если этот набор файлов уже открывали — возвращаем метки и круги.
@@ -195,15 +203,17 @@ async function setSegments(segs, prevKey) {
     S.laps = saved.laps || [];
     S.origLaps = saved.origLaps || S.laps.map((l) => Object.assign({}, l));
     S.markers = saved.markers || [];
+    S.cuts = Array.isArray(saved.cuts) ? saved.cuts.filter(Number.isFinite).sort((a,b) => a-b) : [];
     S.trim = saved.trim || { a: null, b: null };
     S.driver = S.heat ? S.heat.drivers.find((d) => d.kart === S.kart) || null : null;
     if (saved.heatUrl) $('#heat-url').value = saved.heatUrl;
     $('#heat-kart').value = S.kart;
     toast('Вернул круги и метки для этого видео');
   } else if (key !== prevKey) {
-    if (kept == null) { S.markers = []; S.trim = { a: null, b: null }; }
+    if (kept == null) { S.cuts = []; S.markers = []; S.trim = { a: null, b: null }; }
     else if (kept) {
       S.markers = S.markers.map((m) => m + kept);
+      S.cuts = S.cuts.map(t => t + kept);
       S.trim = { a: S.trim.a == null ? null : S.trim.a + kept, b: S.trim.b == null ? null : S.trim.b + kept };
     }
   }
@@ -224,7 +234,7 @@ async function setSegments(segs, prevKey) {
   const f0 = segs[0].file;
   loadExport().then(async (m) => {
     const info = await m.probeVideo(f0).catch(() => null);
-    if (!info || !S.segs.length || S.segs[0].file !== f0) return;
+    if (!info || !S.meta || !S.segs.length || S.segs[0].file !== f0) return;
     S.meta.fps = info.fps || 30;
     S.meta.codec = info.codec || '';
     S.meta.decodable = info.decodable;
@@ -280,6 +290,7 @@ async function reorder(segs) {
   if (locked()) return;
   const prevKey = projKey();
   const hadMarks = S.markers.length > 0;
+  S.cuts = [];
   S.markers = [];
   S.trim = { a: null, b: null };
   await setSegments(segs, prevKey);
@@ -317,18 +328,30 @@ async function loadSeg(i, local) {
   if (video !== nativeVideo) resetPlayer();
   if (!part.useFrames) {
     try {
+      progress(25, 'Читаем первый кадр');
+      const player = nativeVideo;
       await new Promise((resolve, reject) => {
-        video.onloadeddata = () => {
-          video.onloadeddata = video.onerror = null;
-          if (!video.videoWidth) return reject(new Error('Нет видеокадра'));
-          video.currentTime = local;
-          resolve();
-        };
-        video.onerror = () => {
-          video.onloadeddata = video.onerror = null;
+        const timer = setTimeout(failed, 8000);
+        function clear() {
+          clearTimeout(timer);
+          player.onloadeddata = player.onerror = null;
+        }
+        function failed() {
+          clear();
           reject(new Error('Не удалось прочитать кадр'));
-        };
-        video.src = part.url;
+        }
+        function loaded() {
+          if (!player.videoWidth) return failed();
+          clear();
+          if (local || player.currentTime) player.currentTime = local;
+          resolve();
+        }
+        player.onloadeddata = loaded;
+        player.onerror = failed;
+        if (player.src !== part.url) player.src = part.url;
+        else if (player.error) failed();
+        else if (player.readyState >= 2) loaded();
+        else player.preload = 'auto';
       });
       return;
     } catch {
@@ -336,6 +359,7 @@ async function loadSeg(i, local) {
       Object.assign(part, await inspectTracks(part.file));
     }
   }
+  progress(28, 'Подготовка декодера');
   resetPlayer();
   const { FramePlayer } = await import('./hevc.js?v=dev');
   video = new FramePlayer(error => toast(error.message, true));
@@ -397,6 +421,7 @@ function renderFrame(t) {
   const st = stateFor(t);
   const row = st.phase === 'lap' ? st.lap : -1;
   if (row !== lastLapRow) {
+    renderSectors(t);
     lastLapRow = row;
     $$('#laps-box tr[data-i]').forEach((tr) => tr.classList.toggle('cur', Number(tr.dataset.i) === row));
   }
@@ -469,6 +494,7 @@ const timeline = new Timeline($('#timeline'), () => ({
   time: curTime(),
   laps: S.laps,
   markers: S.markers,
+  cuts: comparing && S.markers.length ? S.cuts : [],
   bestIdx: (bestOf(S.laps) || { i: -1 }).i,
   joints: S.segs.slice(1).map((x) => x.offset),
   trim: S.trim,
@@ -480,6 +506,10 @@ const timeline = new Timeline($('#timeline'), () => ({
     scheduleRender();
   },
   moveMarker: (idx, t) => { S.markers = moveMarker(S.markers, idx, t); scheduleRender(); },
+  moveCut: (idx, t) => {
+    if (t <= (S.cuts[idx - 1] ?? -1) || t >= (S.cuts[idx + 1] ?? Infinity)) return;
+    if (placeCut(S, t, idx)) { video.pause(); seek(t); }
+  },
   moveTrim: (k, t) => { setTrim(k, t, true); },
   dragEnd: () => { saveProject(); renderLaps(); },
 });
@@ -695,7 +725,49 @@ function refit() {
   if (!S.markers.length) return;
   S.markers = fitMarkers(S.laps, S.markers[0], S.markers[S.markers.length - 1]);
 }
+function renderSectors(time = curTime()) {
+  $('#sector-panel').hidden = !comparing;
+  if (!comparing) return;
+  const lap = lapAt(S.markers, time);
+  const list = $('#cut-list');
+  $('#cut-lap').textContent = lap < 0 ? '' : '· Круг ' + (lap + 1);
+  if (lap < 0) {
+    list.textContent = 'Поставьте старт и выберите кадр внутри круга.';
+    return;
+  }
+  list.innerHTML = splitLap(S, lap).map(part => {
+    const index = S.cuts.indexOf(part.at);
+    const buttons = part.finish ? '<small>Финиш</small>' :
+      '<button data-recut="' + index + '" title="Перенести границу на текущий кадр">Сюда</button>' +
+      '<button data-uncut="' + index + '" aria-label="Удалить границу S' + part.sector + '">×</button>';
+    return '<div><b>S' + part.sector + '</b><span>' + fmtLap(part.duration) + '</span>' +
+      '<button data-jump="' + part.at + '" title="Перейти к границе">' + fmtClock(part.at) + '</button>' + buttons + '</div>';
+  }).join('');
+}
+function editCut(index = -1) {
+  if (!comparing || locked()) return;
+  video.pause();
+  if (!S.meta || !S.markers.length) return toast('Загрузите видео и поставьте старт первого круга', true);
+  if (!placeCut(S, curTime(), index)) return toast('Выберите другой кадр внутри этого круга, между метками', true);
+  showStep('laps');
+  saveProject();
+  timeline.draw();
+}
+$('#cut').onclick = () => editCut();
+$('#cut-list').onclick = event => {
+  const b = event.target.closest('button');
+  if (!b) return;
+  if (b.hasAttribute('data-jump')) { video.pause(); seek(Number(b.dataset.jump)); }
+  if (b.hasAttribute('data-recut')) editCut(Number(b.dataset.recut));
+  if (b.hasAttribute('data-uncut')) {
+    S.cuts.splice(Number(b.dataset.uncut), 1);
+    renderSectors();
+    timeline.draw();
+    saveProject();
+  }
+};
 function renderLaps() {
+  renderSectors();
   renderTrim();
   const fit = $('#fit-box');
   const box = $('#laps-box');
@@ -1010,6 +1082,7 @@ document.addEventListener('keydown', (e) => {
   if (e.target.closest('input, select, textarea, [contenteditable]') || e.ctrlKey || e.metaKey || e.altKey) return;
   if ($('#help').open || $('#comparison').open) return;
   const k = e.key;
+  if (comparing && ['d', 'в'].includes(k.toLowerCase())) { e.preventDefault(); if (!e.repeat) editCut(); return; }
   if (k === ' ' || k === 'k' || k === 'л') { e.preventDefault(); togglePlay(); }
   else if (k === 'ArrowLeft') { e.preventDefault(); step(e.shiftKey ? -(S.meta ? S.meta.fps : 30) : -1); }
   else if (k === 'ArrowRight') { e.preventDefault(); step(e.shiftKey ? (S.meta ? S.meta.fps : 30) : 1); }
@@ -1052,7 +1125,7 @@ if (!store.get('tele:seenHelp')) {
 })();
 
 // Один редактор работает с выбранным пилотом. Файлы и разметка остаются у владельца.
-let comparing = false;
+
 const pilots = [S];
 let nextId = 1;
 S.id = nextId++;
@@ -1075,7 +1148,7 @@ function tabs() {
       if (locked()) return;
       const p = {
         id: nextId++, segs: [], meta: null, heat: null, kart: '', driver: null,
-        laps: [], origLaps: [], markers: [], trim: { a: null, b: null },
+        laps: [], origLaps: [], cuts: [], markers: [], trim: { a: null, b: null },
         style: mergeStyle(S.style), step: 'video', exporting: null,
         gfonts: S.gfonts, customFonts: S.customFonts, url: $('#heat-url').value,
       };
@@ -1093,6 +1166,7 @@ async function activate(p) {
   if (saveTimer) { clearTimeout(saveTimer); saveTimer = 0; persist(); }
   Object.assign(S, { time: curTime(), url: $('#heat-url').value, number: $('#heat-kart').value, times: $('#times').value });
   S = p;
+  lastLapRow = -2;
   cur = -1;
   resetPlayer();
   pctx.clearRect(0, 0, pv.width, pv.height);
@@ -1110,13 +1184,14 @@ async function activate(p) {
   showStep(p.step);
   timeline.setView(0, p.meta?.duration || 1);
   if (p.meta) {
-    $('#busy').hidden = false;
     const i = segAt(p.time);
+    beginLoading(p.segs[i].file.name, 'Возвращаемся к выбранному кадру');
     try {
       await loadSeg(i, p.time - p.segs[i].offset);
       sizePreview();
     } catch { toast('Откройте видео пилота заново', true); }
-    finally { $('#busy').hidden = true; }
+    finally { endLoading(); }
+    renderSectors();
   }
   scheduleRender();
 }
@@ -1132,6 +1207,9 @@ $('#remove').onclick = async () => {
 function mode(on) {
   if (locked()) return toast('Дождитесь завершения текущей операции');
   comparing = on;
+  $('#cut').hidden = !on;
+  renderSectors();
+  timeline.draw();
   if (S.meta) renderVideoInfo();
   $('#pilots').hidden = !on;
   $('#solo').classList.toggle('ghost', on);
@@ -1166,14 +1244,14 @@ async function openGrid() {
     }
   }
   video.pause();
-  $('#busy').hidden = false;
+  beginLoading('Онборды · ' + pilots.length, 'Подготовка сравнения');
   $('.editor').inert = $('#pilots').inert = true;
   try {
     const { compare } = await import('./compare.js?v=dev');
     await compare(pilots, pilotTitle, assets, download, tabs);
   } catch (e) { toast(e.message, true); }
   finally {
-    $('#busy').hidden = true;
+    endLoading();
     $('.editor').inert = $('#pilots').inert = false;
   }
 }

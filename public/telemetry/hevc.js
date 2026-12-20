@@ -1,3 +1,5 @@
+import { progress } from './loading.js?v=dev';
+import { decoderURL } from './decoder-download.js?v=dev';
 // Читаем пакеты из исходного MP4. Результат декодирования — кадры в памяти,
 // без промежуточного файла. Тот же декодер доступен сетке и экспорту.
 import {
@@ -18,7 +20,9 @@ async function acquire(lib, codec) {
     return cached.av;
   }
   let timeout;
-  const pending = lib.LibAV();
+  const wasmurl = await decoderURL(codec);
+  progress(85, 'Запускаем декодер', 1000);
+  const pending = lib.LibAV({ wasmurl });
   try {
     return await Promise.race([pending, new Promise((_, reject) => {
       timeout = setTimeout(() => reject(new Error('Декодер не загрузился. Проверьте соединение.')), 30000);
@@ -33,12 +37,14 @@ class SoftwareDecoder extends CustomVideoDecoder {
   static supports(codec) { return software.has(codec); }
 
   async init() {
+    progress(30, 'Подготовка декодера ' + (this.codec === 'avc' ? 'H.264' : 'H.265'));
     const { default: LibAV } = this.codec === 'avc'
       ? await import('./vendor/avc/libav-all.mjs')
       : await import('./vendor/hevc/libav-6.10.9.0-decoder-hevc.mjs');
     this.av = await acquire(LibAV, this.codec);
     this.durations = new Map();
     await this.allocate();
+    progress(93, 'Декодируем кадр', 1000);
   }
 
   async allocate() {
