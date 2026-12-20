@@ -1,3 +1,4 @@
+import { drawComparison } from './ghost.js?v=dev';
 import { lapAt, placeCut, splitLap } from './sectors.js?v=dev';
 import { beginLoading, progress, endLoading } from './loading.js?v=dev';
 import { inspectFile } from './input.js?v=dev';
@@ -59,6 +60,7 @@ function toast(msg, err) {
 function showStep(step) {
   if (step === 'export' && comparing) return openGrid();
   S.step = step;
+  if (comparing) scheduleRender();
   $$('#steps button').forEach((b) => b.classList.toggle('on', b.dataset.step === step));
   $$('.pane').forEach((p) => (p.hidden = p.dataset.pane !== step));
   if (step === 'export') renderExport();
@@ -415,6 +417,8 @@ function renderFrame(t) {
   if (S.meta && video.readyState >= 2) {
     drawVideoFrame(pctx, pv.width, pv.height);
     drawOverlay(pctx, pv.width, pv.height, stateFor(t), overlayInfo(), S.style, assets);
+    if (comparing) drawComparison(pctx, pv.width, pv.height, S, t, null, false,
+      S.step === 'design' && $('#ghost-design').open);
   }
   $('#clock').textContent = fmtClock(t) + (S.meta ? ' / ' + fmtClock(S.meta.duration, 0) : '');
   timeline.draw();
@@ -751,7 +755,7 @@ function editCut(index = -1) {
   if (!placeCut(S, curTime(), index)) return toast('Выберите другой кадр внутри этого круга, между метками', true);
   showStep('laps');
   saveProject();
-  timeline.draw();
+  scheduleRender();
 }
 $('#cut').onclick = () => editCut();
 $('#cut-list').onclick = event => {
@@ -762,7 +766,7 @@ $('#cut-list').onclick = event => {
   if (b.hasAttribute('data-uncut')) {
     S.cuts.splice(Number(b.dataset.uncut), 1);
     renderSectors();
-    timeline.draw();
+    scheduleRender();
     saveProject();
   }
 };
@@ -886,13 +890,13 @@ function fillDesign() {
     if (el.type === 'checkbox') el.checked = !!v;
     else el.value = v;
   });
-  $$('[data-out]').forEach((o) => (o.textContent = getPath(o.dataset.out) + (OUT[o.dataset.out] || '')));
+  $$('[data-out]').forEach((o) => (o.textContent = getPath(o.dataset.out) + (OUT[o.dataset.out.split('.').at(-1)] || '')));
   $$('[data-layout]').forEach((b) => { b.classList.toggle('on', b.dataset.layout === S.style.layout); b.setAttribute('aria-checked', b.dataset.layout === S.style.layout); });
   $$('[data-anchor]').forEach((b) => { b.classList.toggle('on', b.dataset.anchor === S.style.anchor); b.setAttribute('aria-checked', b.dataset.anchor === S.style.anchor); });
 }
 function styleChanged() { saveStyle(); scheduleRender(); }
 function ensureFonts() {
-  [S.style.numFont, S.style.labelFont].forEach((f) => loadGoogleFont(f).then(() => scheduleRender()));
+  [S.style.numFont, S.style.labelFont, S.style.ghost.font].forEach((f) => loadGoogleFont(f).then(() => scheduleRender()));
 }
 
 $$('.design [data-k]').forEach((el) => {
@@ -903,8 +907,8 @@ $$('.design [data-k]').forEach((el) => {
     if (el.type === 'range' || el.hasAttribute('data-num')) v = Number(v);
     setPath(k, v);
     const out = $('[data-out="' + k + '"]');
-    if (out) out.textContent = v + (OUT[k] || '');
-    if (k === 'numFont' || k === 'labelFont') ensureFonts();
+    if (out) out.textContent = v + (OUT[k.split('.').at(-1)] || '');
+    if (k === 'numFont' || k === 'labelFont' || k === 'ghost.font') ensureFonts();
     styleChanged();
   });
 });
@@ -1208,6 +1212,8 @@ function mode(on) {
   if (locked()) return toast('Дождитесь завершения текущей операции');
   comparing = on;
   $('#cut').hidden = !on;
+  $('#ghost-design').hidden = !on;
+  scheduleRender();
   renderSectors();
   timeline.draw();
   if (S.meta) renderVideoInfo();
@@ -1218,6 +1224,18 @@ function mode(on) {
   if (on && S.step === 'export') showStep('video');
   tabs();
 }
+$('#ghost-design').ontoggle = scheduleRender;
+$('#ghost-apply').onclick = () => {
+  for (const pilot of pilots) pilot.style.ghost = { ...S.style.ghost };
+  styleChanged();
+  toast('Оформление Ghost применено ко всем пилотам');
+};
+$('#ghost-reset').onclick = () => {
+  S.style.ghost = { ...DEFAULT_STYLE.ghost };
+  fillDesign();
+  ensureFonts();
+  styleChanged();
+};
 $('#compare').onclick = () => mode(true);
 $('#solo').onclick = () => mode(false);
 $('#apply-times').onclick = () => {

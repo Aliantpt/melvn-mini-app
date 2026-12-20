@@ -185,6 +185,45 @@
       <!-- 4. Дизайн -->
       <div class="pane design" data-pane="design" hidden>
         <h2>Дизайн телеметрии</h2>
+        <details class="group" id="ghost-design" hidden>
+          <summary>Ghost и минисекторы</summary>
+          <p class="note">На видео показан пример дельт. Реальные значения появятся в сетке после выбора эталона. Полоски соответствуют вашим секторам, справа указано полное время текущего сектора.</p>
+          <div class="checks">
+            <label><input type="checkbox" data-k="ghost.minis">Минисекторы</label>
+            <label><input type="checkbox" data-k="ghost.times">Время под шкалой (до 5 секторов)</label>
+            <label><input type="checkbox" data-k="ghost.split">Дельта сектора</label>
+          </div>
+          <label class="field"><span>Положение</span><select class="input" data-k="ghost.anchor">
+            <option value="auto">Авто</option>
+            <option value="tl">Сверху слева</option>
+            <option value="tc">Сверху по центру</option>
+            <option value="tr">Сверху справа</option>
+            <option value="ml">Посередине слева</option>
+            <option value="mc">По центру</option>
+            <option value="mr">Посередине справа</option>
+            <option value="bl">Снизу слева</option>
+            <option value="bc">Снизу по центру</option>
+            <option value="br">Снизу справа</option>
+          </select></label>
+          <label class="field"><span>Шрифт Ghost</span><select class="input" data-k="ghost.font" data-fonts></select></label>
+          <label class="range"><span>Размер <output data-out="ghost.size"></output></span><input type="range" data-k="ghost.size" min="60" max="145"></label>
+          <label class="range"><span>Отступ по горизонтали <output data-out="ghost.marginX"></output></span><input type="range" data-k="ghost.marginX" min="0" max="20"></label>
+          <label class="range"><span>Отступ по вертикали <output data-out="ghost.marginY"></output></span><input type="range" data-k="ghost.marginY" min="0" max="20"></label>
+          <label class="range"><span>Непрозрачность <output data-out="ghost.panelAlpha"></output></span><input type="range" data-k="ghost.panelAlpha" min="0" max="100"></label>
+          <label class="range"><span>Скругление <output data-out="ghost.radius"></output></span><input type="range" data-k="ghost.radius" min="0" max="48"></label>
+          <div class="colors">
+            <label><input type="color" data-k="ghost.accent"><span>Акцент</span></label>
+            <label><input type="color" data-k="ghost.text"><span>Текст</span></label>
+            <label><input type="color" data-k="ghost.panel"><span>Плашка</span></label>
+            <label><input type="color" data-k="ghost.faster"><span>Быстрее</span></label>
+            <label><input type="color" data-k="ghost.slower"><span>Медленнее</span></label>
+          </div>
+          <div class="btn-row">
+            <button type="button" class="btn small" id="ghost-apply">Всем пилотам</button>
+            <button type="button" class="btn ghost small" id="ghost-reset">Сбросить Ghost</button>
+          </div>
+        </details>
+
 
         <section class="group">
           <h3>Шаблон</h3>
