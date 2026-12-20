@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#ffdae7">
+<title>Алика 🐰</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;color:#622f48;background:#ffdae7;font-family:"Trebuchet MS",Arial,sans-serif}
+main{min-height:100vh;min-height:100svh;display:grid;place-content:center;justify-items:center;overflow:hidden;background:radial-gradient(ellipse,#fff5ef 8%,transparent 73%),radial-gradient(#fff8 2px,transparent 2.5px) 0 0/24px 24px,linear-gradient(#ffcee4,#ffe5da)}
+section{width:min(94vw,71vh,470px);width:min(94vw,71svh,470px);position:relative;text-align:center;container-type:inline-size}
+svg{display:block;width:100%;overflow:visible;pointer-events:none}
+button{width:93%;cursor:pointer;color:#58263e;border:solid .85cqw #58263e;border-radius:8cqw;background:linear-gradient(#ff9abd,#ff78a6);box-shadow:inset 0 1.25cqw #ffc7d9,0 1.65cqw #b63a6b,0 2.5cqw #58263e,0 4cqw 4cqw #aa49762b;font-family:inherit;font-weight:900;font-size:6.4cqw;line-height:1.12;letter-spacing:-.035em;padding:5.7cqw 0 4.5cqw;touch-action:manipulation;user-select:none;-webkit-tap-highlight-color:transparent}
+button:active{translate:0 1cqw}
+button:focus-visible{outline:4px solid white;outline-offset:12px}
+output{display:block;margin-top:8cqw;font-size:clamp(14px,4cqw,20px);font-weight:bold;font-variant-numeric:tabular-nums}
+#bunny{transform-origin:250px 403px}
+#left{transform-origin:191px 193px}#right{transform-origin:309px 193px}
+#closed,#pat,#pop{opacity:0}
+#pop{transform-origin:250px 82px}
+#paws{position:absolute;inset:0 auto auto 0}
+</style>
+<main><section>
+<svg viewBox="0 0 500 401" aria-hidden="true">
+<defs>
+<path id="heart" d="M0 19C-52-12-16-34 0-14C16-34 52-12 0 19Z" fill="#ff729e"/>
+<path id="star" d="M0-24Q3-3 19 0Q3 3 0 24Q-3 3-19 0Q-3-3 0-24Z" fill="#ffcc57" stroke="#884358" stroke-width="3"/>
+<g id="ear"><path d="M150 209C105 149 76 41 122 24C173 6 214 119 219 187" /><path fill="#ffb5c8" stroke="none" d="M166 192C133 140 107 61 131 55S193 152 193 189Z"/></g>
+<g id="eye" fill="#50293b" stroke="none"><ellipse rx="17" ry="21"/><circle cx="-5" cy="-7" r="6" fill="white"/><circle cx="6" cy="8" r="3" fill="#ffd7cc"/></g>
+</defs>
+<use href="#heart" transform="translate(52 180) rotate(-17) scale(.8)"/>
+<use href="#heart" transform="translate(444 279) rotate(13) scale(.58)"/>
+<use href="#star" transform="translate(69 311) scale(.76)"/>
+<use href="#star" transform="translate(444 141)"/>
+<use href="#star" transform="translate(74 80) scale(.53)"/>
+<g id="bunny" stroke="#582e40" stroke-width="7" stroke-linecap="round" stroke-linejoin="round" fill="#fffdf7">
+<g id="left"><use href="#ear"/></g>
+<g id="right"><use href="#ear" transform="translate(500) scale(-1 1)"/></g>
+<path d="M151 423Q145 335 250 338Q355 335 349 423Z"/>
+<path d="M250 151C144 151 110 221 106 258C58 327 122 390 250 388C378 390 442 327 394 258C390 221 356 151 250 151Z"/>
+<path stroke="none" fill="#ffe9e8" d="M99 315C145 390 353 390 401 315C381 407 119 407 99 315"/>
+<g fill="#ffb0bf" stroke="none"><ellipse cx="149" cy="311" rx="33" ry="17"/><ellipse cx="351" cy="311" rx="33" ry="17"/></g>
+<path stroke="#fff1ee" stroke-width="5" d="M140 306l-4 8m16-8-4 8m199-8-4 8m16-8-4 8"/>
+<g id="open"><use href="#eye" x="182" y="270"/><use href="#eye" x="318" y="270"/></g>
+<path id="closed" fill="none" d="M162 259L196 272L162 282M338 259L304 272L338 282"/>
+<path fill="none" stroke-width="5" d="M250 294V302C249 317 227 318 225 305M250 302C251 317 273 318 275 305"/>
+<path fill="#e57990" stroke-width="4" d="M240 290Q250 285 260 290Q262 296 250 300Q238 296 240 290Z"/>
+<g transform="translate(358 179) rotate(23)" stroke-width="5" fill="#ff709c">
+<path d="M0 0Q-63-60-52 3Q-59 54 0 8Q62 54 52 3Q63-60 0 0Z"/>
+<path d="M-25-3L0 5L25-3"/><circle cy="3" r="15" fill="#ff9dba"/>
+</g></g>
+<g id="pat" fill="#ffdebd" stroke="#582e40" stroke-width="6" stroke-linejoin="round">
+<path d="M306 75L361 98L346 144L315 139Q294 159 257 154L199 154Q175 151 192 137Q167 127 191 116Q176 101 201 97Q200 82 223 85L258 91L235 70Q229 53 251 58Z"/>
+<path d="M192 137H232M191 116L234 119M201 97L237 102" stroke-width="4"/>
+<path d="M330 76L376 88L353 157L309 145Z" fill="#fa79a3"/>
+</g>
+<g id="pop">
+<use href="#heart" transform="translate(85 230) rotate(-25)"/>
+<use href="#heart" transform="translate(418 224) rotate(25)"/>
+<text x="250" y="52" text-anchor="middle" fill="#a02a58" stroke="white" stroke-width="10" paint-order="stroke" font-size="54" font-weight="900" transform="rotate(-8 250 52)">Шлёп!</text>
+</g>
+</svg>
+<button>Шлёпнуть Алику<br>по голове</button>
+<svg id="paws" viewBox="0 0 500 440" aria-hidden="true">
+<g fill="#fffdf7" stroke="#582e40" stroke-width="6" stroke-linecap="round">
+<g id="paw"><path d="M100 405C100 355 174 355 174 405C174 439 100 439 100 405Z"/><path d="M125 426V414M148 426V414"/></g>
+<use href="#paw" x="226"/></g></svg>
+<output>Шлепков · 0</output>
+</section></main>
+<script>
+let hits=0,a
+function sound(){
+ try{
+ a??=new (window.AudioContext||window.webkitAudioContext)()
+ if(a.state==='suspended')a.resume()
+ const b=a.createBuffer(1,Math.floor(a.sampleRate*.16),a.sampleRate),d=b.getChannelData(0)
+ for(let i=0;i<d.length;i++){
+ const t=i/a.sampleRate
+ d[i]=.29*Math.sin(1020*t+13*(1-Math.exp(-100*t)))*Math.exp(-29*t)+.64*(Math.random()-.5)*Math.exp(-88*t)
+ }
+ const s=a.createBufferSource();s.buffer=b;s.connect(a.destination);s.start(a.currentTime+.085)
+ }catch{}
+}
+document.querySelector('button').onclick=()=>{
+ document.querySelector('output').textContent='Шлепков · '+(++hits)
+ sound()
+ function run(id,frames,duration=530){
+ const el=document.getElementById(id)
+ el.getAnimations().forEach(x=>x.cancel())
+ el.animate(frames,{duration,easing:'ease-out'})
+ }
+ run('closed',{opacity:[0,1,1,0]},370)
+ run('open',{opacity:[1,0,0,1]},370)
+ run('pop',{opacity:[0,1,1,1,0]},630)
+ if(matchMedia('(prefers-reduced-motion: reduce)').matches)return
+ run('pat',{opacity:[0,1,1,0],transform:['translate(20px,-95px)','translate(0,0)','translate(0,26px)','translate(22px,-86px)']},345)
+ run('bunny',{transform:['none','scale(1.055,.89)','scale(.98,1.04)','scale(1.01,.99)','none']},470)
+ for(const [id,k] of [['left',-1],['right',1]])run(id,{transform:['none','rotate('+k*25+'deg)','rotate('+-k*8+'deg)','rotate('+k*4+'deg)','none']})
+}
+</script></html>
