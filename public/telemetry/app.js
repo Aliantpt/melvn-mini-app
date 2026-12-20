@@ -1138,9 +1138,15 @@ async function openGrid() {
     }
   }
   video.pause();
+  $('#busy').hidden = false;
+  $('.editor').inert = $('#pilots').inert = true;
   try {
     const { compare } = await import('./compare.js?v=dev');
-    compare(pilots, pilotTitle, assets, download, tabs);
+    await compare(pilots, pilotTitle, assets, download, tabs);
   } catch (e) { toast(e.message, true); }
+  finally {
+    $('#busy').hidden = true;
+    $('.editor').inert = $('#pilots').inert = false;
+  }
 }
 $('#grid').onclick = openGrid;

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { interval, geometry, frameCount } from '../public/telemetry/compare.js';
+import { interval, geometry, frameCount, commonRate } from '../public/telemetry/compare.js';
 
 const pilot = {
   laps: [{ t: 37 }, { t: 36.2 }], markers: [10, 47, 83.5],
@@ -28,6 +28,20 @@ test('Сетка для 2–4 пилотов сохраняет пропорци
 });
 
 test('На границе кадра не добавляется лишний кадр из-за округления', () => {
-  assert.equal(frameCount(1.3 + 1.6), 87);
-  assert.equal(frameCount(2.901), 88);
+  assert.equal(frameCount(1.3 + 1.6, 30), 87);
+  assert.equal(frameCount(2.901, 30), 88);
+});
+
+test('Общая частота соответствует самому быстрому источнику без ограничения FPS', () => {
+  assert.equal(commonRate([25, 24]), 25);
+  assert.equal(commonRate([30, 60, 50, 29.97]), 60);
+  assert.equal(commonRate([120, 240, 60]), 240);
+  assert.equal(commonRate([60, 479.5]), 479.5);
+  assert.equal(frameCount(2.9, commonRate([30, 120])), 348);
+});
+
+test('Дробная частота не округляется до целой', () => {
+  const fps = commonRate([30, 59.94]);
+  assert.ok(Math.abs(fps - 60000 / 1001) < 1e-9);
+  assert.equal(frameCount(1001, fps), 60000);
 });

@@ -251,6 +251,22 @@ async function exportConcat(opts, parts) {
   return { blob: new Blob([buf.buffer], { type: 'video/mp4' }) };
 }
 
+// Считываем только метаданные пакетов. У частей одной записи могут быть разные FPS.
+export async function readFrameRate(part) {
+  if (part.measuredFps) return part.measuredFps;
+  const input = new Input({ source: new BlobSource(part.file), formats: ALL_FORMATS });
+  try {
+    const track = await input.getPrimaryVideoTrack();
+    if (!track) throw new Error('Нет видеодорожки в ' + part.file.name);
+    const { averagePacketRate } = await track.computePacketStats(480);
+    if (!Number.isFinite(averagePacketRate) || averagePacketRate <= 0) {
+      throw new Error('Не удалось определить частоту кадров в ' + part.file.name);
+    }
+    part.measuredFps = averagePacketRate;
+    return averagePacketRate;
+  } finally { input.dispose(); }
+}
+
 // Последовательное декодирование без перемотки на каждом кадре.
 // В памяти остаются только текущая часть и последний кадр каждого пилота.
 export async function* comparisonFrames(parts, start, end, first, count, fps, signal) {

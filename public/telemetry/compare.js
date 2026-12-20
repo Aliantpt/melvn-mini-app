@@ -1,11 +1,19 @@
 import { fmtLap, fmtClock, stateAt, totalTime } from './laps.js?v=dev';
 import { drawOverlay } from './overlay.js?v=dev';
-import { comparisonFrames, pickTarget, saveComparison } from './export.js?v=dev';
+import { readFrameRate, comparisonFrames, pickTarget, saveComparison } from './export.js?v=dev';
 
 const $ = id => document.getElementById(id);
-const fps = 30;
-export const frameCount = duration => Math.max(1, Math.ceil(duration * fps - 1e-7));
-const hint = 'Общий старт по меткам. После финиша кадр останавливается. MP4 · 30 кадров/с · без звука.';
+export const frameCount = (duration, fps) => Math.max(1, Math.ceil(duration * fps - 1e-7));
+
+// Устраняем погрешность округления временных меток контейнера.
+// 59,94 и 60 остаются разными частотами. Для нестандартных значений нет потолка.
+export function commonRate(rates) {
+  const raw = Math.max(...rates);
+  const integer = Math.round(raw);
+  const fractional = [24, 30, 48, 60, 120, 240].includes(integer) ? integer * 1000 / 1001 : integer;
+  const nearest = Math.abs(raw - integer) < Math.abs(raw - fractional) ? integer : fractional;
+  return Math.abs(nearest - raw) < raw * 0.00045 ? nearest : raw;
+}
 
 export function interval(p, whole) {
   const i = whole ? 0 : p.selected;
@@ -23,7 +31,7 @@ export function geometry(n, layout) {
   return { cols, rows, w, h };
 }
 
-function paint(ctx, img, entry, t, w, h, assets) {
+function paint(ctx, img, entry, t, w, h, assets, fps) {
   const { p, range, info, label } = entry;
   const scale = Math.min(w / img.width, h / img.height);
   const width = img.width * scale, height = img.height * scale;
@@ -51,7 +59,11 @@ function paint(ctx, img, entry, t, w, h, assets) {
   }
 }
 
-export function compare(pilots, title, assets, download, tabsChanged) {
+export async function compare(pilots, title, assets, download, tabsChanged) {
+  await Promise.all(pilots.map(async p => {
+    for (const part of p.segs) await readFrameRate(part);
+  }));
+  let fps, hint;
   const dialog = $('comparison'), canvas = $('mosaic'), ctx = canvas.getContext('2d');
   // Отдельный холст нужен для размытия фона под телеметрией текущего пилота.
   const tile = document.createElement('canvas'), local = tile.getContext('2d');
@@ -71,21 +83,24 @@ export function compare(pilots, title, assets, download, tabsChanged) {
     const { w, h, cols } = grid;
     const list = entries;
     const streams = list.map(({p, range}) => comparisonFrames(p.segs, range.start, range.end,
-      Math.min(first, frameCount(range.duration) - 1), limit, fps, signal));
+      Math.min(first, frameCount(range.duration, fps) - 1), limit, fps, signal));
     // Перемотка за финиш короткого видео требует лишь его последнего кадра.
     const frozen = [];
-    let origin;
+    let origin, lastPaint;
     try {
       for (let i = first; i < limit && !signal.aborted; i++) {
         const frames = await Promise.all(streams.map(async (s, k) => {
           if (frozen[k]) return frozen[k];
           const { value } = await s.next();
-          if (i + 1 >= frameCount(list[k].range.duration)) frozen[k] = value;
+          if (i + 1 >= frameCount(list[k].range.duration, fps)) frozen[k] = value;
           return value;
         }));
         if (!saving && limit - first > 1) {
           origin ??= performance.now();
           const delay = origin + (i - first) * 1000 / fps - performance.now();
+          // При перегрузке пропускаем только отрисовку просроченных кадров
+          // предпросмотра. В MP4 попадает каждый кадр независимо от скорости ПК.
+          if (delay < -1000 / fps && i + 1 < limit && performance.now() - lastPaint < 80) continue;
           if (delay > 0) await new Promise(resolve => setTimeout(resolve, delay));
         }
         if (signal.aborted) return;
@@ -96,10 +111,11 @@ export function compare(pilots, title, assets, download, tabsChanged) {
           local.clearRect(0, 0, w, h);
           local.save();
           try {
-            paint(local, img, list[k], i / fps, w, h, assets);
+            paint(local, img, list[k], i / fps, w, h, assets, fps);
           } finally { local.restore(); }
           ctx.drawImage(tile, k % cols * w + center, Math.floor(k / cols) * h);
         });
+        lastPaint = performance.now();
         clock(i);
         yield i;
       }
@@ -167,7 +183,13 @@ export function compare(pilots, title, assets, download, tabsChanged) {
       notice.textContent = invalid.label + ' — проверьте метки. Отрезок выходит за границы видео.';
       return;
     }
-    count = Math.max(...entries.map(e => frameCount(e.range.duration)));
+    const rates = entries.flatMap(({ p, range }) => p.segs
+      .filter(part => part.offset < range.end && part.offset + part.duration > range.start)
+      .map(part => part.measuredFps));
+    fps = commonRate(rates);
+    const rate = fps.toLocaleString('ru-RU', { maximumFractionDigits: 3 });
+    hint = 'Общий старт по меткам. После финиша кадр останавливается. MP4 · ' + rate + ' кадров/с · без звука.';
+    count = Math.max(...entries.map(e => frameCount(e.range.duration, fps)));
     cursor.max = (count - 1) / fps;
     if (reset) cursor.value = 0;
     preview();
