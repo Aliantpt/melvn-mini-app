@@ -311,3 +311,24 @@ input[type=color]::-webkit-color-swatch { border: 0; border-radius: 6px; }
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; animation: none !important; }
 }
+
+/* Сравнение */
+.top, .cmp-actions, #pilots { display:flex; flex-wrap:wrap; align-items:center; gap:10px }
+#pilots { padding:10px 20px; background:var(--bg); border-bottom:1px solid var(--line) }
+#pilots small, #notice { color:var(--hint); width:100%; font-size:13px }
+#pilot-name { width:170px }
+#grid, #back-edit { margin-left:auto }
+#comparison { width:min(1400px,96vw); max-width:96vw; padding:18px; border:1px solid var(--line);
+  border-radius:18px; background:var(--bg); color:white }
+#comparison::backdrop { background:#000c }
+#comparison .input { width:auto; padding:7px 28px 7px 10px }
+#comparison strong { font:700 16px var(--display) }
+#positions { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(245px,100%),1fr)); gap:8px; margin:14px 0 }
+#positions > div { background:var(--bg3); padding:10px; border-radius:10px; display:flex; gap:6px; align-items:center; flex-wrap:wrap }
+#positions b { overflow-wrap:anywhere; flex:1; min-width:70px }
+#positions select { max-width:100% }
+#mosaic { display:block; width:100%; height:auto; max-height:56vh; object-fit:contain; background:#09090a; margin-bottom:12px }
+#cursor { flex:1; min-width:100px; accent-color:var(--orange) }
+#elapsed { font-variant-numeric:tabular-nums }
+#notice { display:block; margin-top:10px }
+@media(max-width:700px){ .top,#pilots { padding:10px; gap:6px } .top .brand span { display:none } #comparison { padding:10px } }

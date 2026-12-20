@@ -17,12 +17,42 @@
 <body>
   <header class="top">
     <a class="brand" href="./" aria-label="M-ELVN телеметрия"><img src="logo.png" alt="m-elvn" width="112" height="25"><span>телеметрия</span></a>
+    <div class="cmp-actions">
+      <button class="btn small" id="solo">Один онборд</button>
+      <button class="btn ghost small" id="compare">Сравнение</button>
+    </div>
     <div class="top-actions">
       <span class="saved" id="saved" hidden>Сохранено в браузере</span>
       <button class="btn ghost small" id="help-btn" type="button">Как пользоваться</button>
     </div>
   </header>
 
+  <section id="pilots" hidden>
+    <div id="tabs" class="cmp-actions"></div>
+    <input class="input" id="pilot-name" maxlength="32" placeholder="Имя пилота" aria-label="Имя пилота">
+    <button class="btn small ghost" id="remove">Убрать пилота</button>
+    <button class="btn small" id="grid">Открыть сетку</button>
+    <small>Для каждого пилота выберите видео, загрузите или введите круги и отметьте старт. Порядок окон меняется в сетке.</small>
+  </section>
+  <dialog id="comparison" aria-label="Сравнение онбордов">
+    <div class="cmp-actions">
+      <strong>Сравнение</strong>
+      <select class="input" id="scope" aria-label="Отрезок"><option value="lap">Один круг</option><option value="heat">Весь заезд</option></select>
+      <select class="input" id="layout" aria-label="Сетка"><option value="auto">Автосетка</option><option value="row">В ряд</option><option value="column">Друг под другом</option></select>
+      <label><input type="checkbox" id="hud" checked> Телеметрия</label>
+      <label><input type="checkbox" id="names" checked> Подписи</label>
+      <button class="btn small ghost" id="back-edit">К разметке</button>
+    </div>
+    <div id="positions"></div>
+    <canvas id="mosaic"></canvas>
+    <div class="cmp-actions">
+      <button class="btn small" id="run">Старт</button>
+      <input type="range" id="cursor" aria-label="Общее время" min="0" step="0.001" value="0">
+      <output id="elapsed"></output>
+      <button class="btn small ghost" id="movie">Скачать MP4</button>
+    </div>
+    <small id="notice" role="status"></small>
+  </dialog>
   <main class="editor">
     <section class="stage" aria-label="Видео">
       <div class="viewport" id="viewport">
@@ -108,6 +138,11 @@
           <p>Откройте заезд на timing.batyrshin.name, нажмите Ctrl+S и сохраните страницу. Потом выберите этот файл здесь.</p>
           <label class="btn ghost wide"><input type="file" id="heat-file" accept=".html,.htm,text/html" hidden>Выбрать сохранённую страницу</label>
         </details>
+        <h3 class="sub-h">Круги вручную</h3>
+        <label class="field"><span>Время каждого круга через пробел или с новой строки</span>
+          <textarea class="input" id="times" rows="2" placeholder="37.322  36,812  1:09.311"></textarea>
+        </label>
+        <button class="btn ghost wide" id="apply-times">Применить времена</button>
         <div id="heat-box"></div>
       </div>
 

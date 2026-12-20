@@ -3,7 +3,7 @@
 import {
   Input, Output, Conversion, BlobSource, BufferTarget, StreamTarget, Mp4OutputFormat, ALL_FORMATS,
   QUALITY_MEDIUM, QUALITY_HIGH, QUALITY_VERY_HIGH, canEncodeVideo, getFirstEncodableAudioCodec,
-  VideoSampleSink, AudioSampleSink, CanvasSource, AudioSampleSource,
+  CanvasSink, VideoSampleSink, AudioSampleSink, CanvasSource, AudioSampleSource,
 } from './vendor/mediabunny.min.mjs';
 
 const QUALITY = { medium: QUALITY_MEDIUM, high: QUALITY_HIGH, max: QUALITY_VERY_HIGH };
@@ -249,4 +249,73 @@ async function exportConcat(opts, parts) {
   }
   if (writable) return { saved: true };
   return { blob: new Blob([buf.buffer], { type: 'video/mp4' }) };
+}
+
+// Считываем только метаданные пакетов. У частей одной записи могут быть разные FPS.
+export async function readFrameRate(part) {
+  if (part.measuredFps) return part.measuredFps;
+  const input = new Input({ source: new BlobSource(part.file), formats: ALL_FORMATS });
+  try {
+    const track = await input.getPrimaryVideoTrack();
+    if (!track) throw new Error('Нет видеодорожки в ' + part.file.name);
+    const { averagePacketRate } = await track.computePacketStats(480);
+    if (!Number.isFinite(averagePacketRate) || averagePacketRate <= 0) {
+      throw new Error('Не удалось определить частоту кадров в ' + part.file.name);
+    }
+    part.measuredFps = averagePacketRate;
+    return averagePacketRate;
+  } finally { input.dispose(); }
+}
+
+// Последовательное декодирование без перемотки на каждом кадре.
+// В памяти остаются только текущая часть и последний кадр каждого пилота.
+export async function* comparisonFrames(parts, start, end, first, count, fps, signal) {
+  let n = first;
+  let last;
+  for (const part of parts) {
+    const stop = Math.min(end, part.offset + part.duration);
+    if (start + n / fps >= stop || n >= count) continue;
+    const input = new Input({ source: new BlobSource(part.file), formats: ALL_FORMATS });
+    try {
+      const track = await input.getPrimaryVideoTrack();
+      await checkTrack(track, part.file.name);
+      const origin = await track.getFirstTimestamp();
+      const sink = new CanvasSink(track, { poolSize: 3 });
+      function* timestamps() {
+        for (let i = n; i < count && start + i / fps < stop && !signal.aborted; i++) {
+          yield origin + Math.max(0, start + i / fps - part.offset);
+        }
+      }
+      for await (const frame of sink.canvasesAtTimestamps(timestamps())) {
+        if (signal.aborted) return;
+        if (frame) last = frame.canvas;
+        if (!last) throw new Error('Не удалось прочитать кадр ' + part.file.name);
+        n++;
+        yield last;
+      }
+    } finally { input.dispose(); }
+  }
+  while (n++ < count && !signal.aborted) yield last;
+}
+
+export async function saveComparison(target, canvas, frames, fps, signal) {
+  const codec = await pickCodec(canvas.width, canvas.height);
+  const { output, writable, buf } = await makeOutput(target);
+  try {
+    const source = new CanvasSource(canvas, { codec, quality: QUALITY_HIGH });
+    output.addVideoTrack(source);
+    await output.start();
+    for await (const i of frames) {
+      signal.throwIfAborted();
+      await source.add(i / fps, 1 / fps);
+    }
+    signal.throwIfAborted();
+    source.close();
+    await output.finalize();
+    if (buf) return new Blob([buf.buffer], { type: 'video/mp4' });
+  } catch (e) {
+    await output.cancel().catch(() => {});
+    if (writable) await writable.abort().catch(() => {});
+    throw e;
+  }
 }

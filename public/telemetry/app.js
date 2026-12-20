@@ -13,7 +13,7 @@ const store = {
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } },
 };
 
-const S = {
+let S = {
   segs: [],           // части видео подряд: { file, url, duration, offset, width, height }
   meta: null,         // { width, height, duration, fps, codec, decodable }
   heat: null,
@@ -51,6 +51,7 @@ function toast(msg, err) {
 
 // ---- Шаги ----
 function showStep(step) {
+  if (step === 'export' && comparing) return openGrid();
   S.step = step;
   $$('#steps button').forEach((b) => b.classList.toggle('on', b.dataset.step === step));
   $$('.pane').forEach((p) => (p.hidden = p.dataset.pane !== step));
@@ -58,6 +59,7 @@ function showStep(step) {
   if (step === 'laps') renderLaps();
 }
 function markSteps() {
+  if (comparing) tabs();
   const done = { video: !!S.meta, heat: S.laps.length > 0, laps: S.markers.length > 0, design: false, export: false };
   $$('#steps button').forEach((b) => b.classList.toggle('done', !!done[b.dataset.step]));
 }
@@ -69,12 +71,14 @@ const projKey = () => (S.segs.length ? 'tele:proj:' + S.segs.map((x) => x.file.n
 let saveTimer = 0;
 function saveProject() {
   clearTimeout(saveTimer);
-  saveTimer = setTimeout(() => {
-    const k = projKey();
-    const data = { heatUrl: $('#heat-url').value, heat: S.heat, kart: S.kart, laps: S.laps, origLaps: S.origLaps, markers: S.markers, trim: S.trim };
-    store.set('tele:last', { heatUrl: data.heatUrl, kart: S.kart });
-    if (k && store.set(k, data)) flashSaved();
-  }, 400);
+  saveTimer = setTimeout(persist, 400);
+}
+function persist() {
+  saveTimer = 0;
+  const k = projKey();
+  const data = { heatUrl: $('#heat-url').value, heat: S.heat, kart: S.kart, laps: S.laps, origLaps: S.origLaps, markers: S.markers, trim: S.trim };
+  store.set('tele:last', { heatUrl: data.heatUrl, kart: S.kart });
+  if (k && store.set(k, data)) flashSaved();
 }
 function flashSaved() {
   const s = $('#saved');
@@ -85,7 +89,8 @@ function flashSaved() {
 let styleTimer = 0;
 function saveStyle() {
   clearTimeout(styleTimer);
-  styleTimer = setTimeout(() => store.set('tele:style', S.style), 300);
+  const style = S.style;
+  styleTimer = setTimeout(() => store.set('tele:style', style), 300);
 }
 
 // ---- Видео: один файл или несколько частей подряд ----
@@ -152,6 +157,7 @@ async function openVideos(files, append) {
 }
 
 async function setSegments(segs, prevKey) {
+  $('#busy').hidden = !segs.length;
   const wasPlaying = !video.paused;
   video.pause();
   S.segs.forEach((x) => { if (!segs.includes(x)) URL.revokeObjectURL(x.url); });
@@ -520,7 +526,7 @@ $('#zoom-fit').onclick = () => (S.markers.length ? zoomToHeat() : S.meta && time
 // ---- Старт и финиш ----
 function needLaps() {
   if (!S.meta) { toast('Сначала откройте видео', true); return true; }
-  if (!S.laps.length) { toast('Сначала загрузите заезд и укажите карт (шаг 2)', true); showStep('heat'); return true; }
+  if (!S.laps.length) { toast('Загрузите заезд или введите круги на шаге 2', true); showStep('heat'); return true; }
   return false;
 }
 function setStart() {
@@ -598,7 +604,9 @@ $('#heat-file').onchange = async (e) => {
   const f = e.target.files[0];
   e.target.value = '';
   if (!f) return;
+  const owner = S;
   const html = await f.text();
+  if (owner !== S) return;
   applyHeat(parseHeat(html, normalizeHeatUrl($('#heat-url').value)));
 };
 
@@ -664,7 +672,7 @@ function renderLaps() {
   const fit = $('#fit-box');
   const box = $('#laps-box');
   if (!S.laps.length) {
-    fit.innerHTML = '<div class="fit">Сначала загрузите заезд и выберите карт на шаге 2.</div>';
+    fit.innerHTML = '<div class="fit">Загрузите заезд или введите времена вручную на шаге 2.</div>';
     box.innerHTML = '';
     return;
   }
@@ -697,7 +705,7 @@ function renderLaps() {
       '<td><button class="x" type="button" data-del="' + i + '" aria-label="Удалить круг ' + (i + 1) + '">×</button></td></tr>').join('') +
     '</tbody></table>' +
     '<div class="btn-row" style="margin-top:12px"><button class="btn ghost small" type="button" id="lap-add">Добавить круг</button>' +
-    '<button class="btn ghost small" type="button" id="lap-reset">Вернуть круги из хронометража</button></div>' +
+    '<button class="btn ghost small" type="button" id="lap-reset">Вернуть исходные времена</button></div>' +
     '<p class="note">Снимите галочку «Учёт» у круга с пит-стопом или аварией, чтобы он не считался лучшим.</p>';
   lastLapRow = -2;
   $$('[data-lt]', box).forEach((inp) => (inp.onchange = () => {
@@ -733,7 +741,7 @@ function renderLaps() {
     S.laps = S.origLaps.map((l) => Object.assign({}, l));
     if (S.markers.length) S.markers = fitMarkers(S.laps, S.markers[0], NaN);
     afterLapsChange();
-    toast('Круги как в хронометраже');
+    toast('Исходные времена восстановлены');
   };
 }
 function afterLapsChange() {
@@ -972,7 +980,7 @@ $('#ex-frame').onclick = () => {
 // ---- Клавиши ----
 document.addEventListener('keydown', (e) => {
   if (e.target.closest('input, select, textarea, [contenteditable]') || e.ctrlKey || e.metaKey || e.altKey) return;
-  if ($('#help').open) return;
+  if ($('#help').open || $('#comparison').open) return;
   const k = e.key;
   if (k === ' ' || k === 'k' || k === 'л') { e.preventDefault(); togglePlay(); }
   else if (k === 'ArrowLeft') { e.preventDefault(); step(e.shiftKey ? -(S.meta ? S.meta.fps : 30) : -1); }
@@ -1014,3 +1022,131 @@ if (!store.get('tele:seenHelp')) {
   markSteps();
   timeline.resize();
 })();
+
+// Один редактор работает с выбранным пилотом. Файлы и разметка остаются у владельца.
+let comparing = false;
+const pilots = [S];
+let nextId = 1;
+S.id = nextId++;
+const pilotTitle = p => p.alias || p.driver?.name || (p.kart ? 'Карт ' + p.kart : 'Пилот ' + p.id);
+const locked = () => S.exporting || !$('#busy').hidden || $('#heat-load').disabled;
+function tabs() {
+  $('#tabs').replaceChildren();
+  for (const p of pilots) {
+    const b = document.createElement('button');
+    b.className = 'btn small' + (S === p ? '' : ' ghost');
+    b.textContent = 'Пилот ' + p.id + (p.markers.length && p.meta ? ' ✓' : '');
+    b.onclick = () => activate(p);
+    $('#tabs').append(b);
+  }
+  if (pilots.length < 4) {
+    const add = document.createElement('button');
+    add.className = 'btn small ghost';
+    add.textContent = '+ Пилот';
+    add.onclick = () => {
+      if (locked()) return;
+      const p = {
+        id: nextId++, segs: [], meta: null, heat: null, kart: '', driver: null,
+        laps: [], origLaps: [], markers: [], trim: { a: null, b: null },
+        style: mergeStyle(S.style), step: 'video', exporting: null,
+        gfonts: S.gfonts, customFonts: S.customFonts, url: $('#heat-url').value,
+      };
+      pilots.push(p);
+      activate(p);
+    };
+    $('#tabs').append(add);
+  }
+  $('#remove').disabled = pilots.length === 1;
+  $('#pilot-name').value = S.alias || '';
+}
+async function activate(p) {
+  if (p === S || locked()) return;
+  video.pause();
+  if (saveTimer) { clearTimeout(saveTimer); saveTimer = 0; persist(); }
+  Object.assign(S, { time: curTime(), url: $('#heat-url').value, number: $('#heat-kart').value, times: $('#times').value });
+  S = p;
+  cur = -1;
+  video.removeAttribute('src');
+  video.load();
+  pctx.clearRect(0, 0, pv.width, pv.height);
+  $('#heat-url').value = p.url || '';
+  $('#heat-kart').value = p.number || '';
+  $('#times').value = p.times || '';
+  $('#drop').hidden = !!p.meta;
+  tabs();
+  renderVideoInfo();
+  renderHeat();
+  renderLaps();
+  fillDesign();
+  ensureFonts();
+  markSteps();
+  showStep(p.step);
+  timeline.setView(0, p.meta?.duration || 1);
+  if (p.meta) {
+    $('#busy').hidden = false;
+    const i = segAt(p.time);
+    try {
+      await loadSeg(i, p.time - p.segs[i].offset);
+      sizePreview();
+    } catch { toast('Откройте видео пилота заново', true); }
+    finally { $('#busy').hidden = true; }
+  }
+  scheduleRender();
+}
+$('#pilot-name').oninput = e => { S.alias = e.target.value.trim(); };
+$('#remove').onclick = async () => {
+  if (locked() || pilots.length === 1) return;
+  if (S.segs.length && !confirm('Убрать онборд из сравнения? Исходные файлы останутся на устройстве.')) return;
+  const old = S;
+  pilots.splice(pilots.indexOf(old), 1);
+  await activate(pilots[0]);
+  old.segs.forEach(s => URL.revokeObjectURL(s.url));
+};
+function mode(on) {
+  if (locked()) return toast('Дождитесь завершения текущей операции');
+  comparing = on;
+  $('#pilots').hidden = !on;
+  $('#solo').classList.toggle('ghost', on);
+  $('#compare').classList.toggle('ghost', !on);
+  $('[data-step="export"]').lastChild.textContent = on ? 'Сетка' : 'Экспорт';
+  if (on && S.step === 'export') showStep('video');
+  tabs();
+}
+$('#compare').onclick = () => mode(true);
+$('#solo').onclick = () => mode(false);
+$('#apply-times').onclick = () => {
+  const times = $('#times').value.trim().split(/[\s;]+/).map(parseLapTime);
+  if (times.some(t => !Number.isFinite(t) || t <= 0)) return toast('Проверьте времена. Пример ввода: 37.322 36,812', true);
+  if (S.laps.length && !confirm('Заменить круги и пересчитать метки от старта?')) return;
+  S.heat = S.driver = null;
+  S.kart = $('#heat-kart').value.trim();
+  S.laps = times.map(t => ({ t, on: true, pos: null }));
+  S.origLaps = S.laps.map(l => ({ ...l }));
+  if (S.markers.length) S.markers = fitMarkers(S.laps, S.markers[0], NaN);
+  renderHeat();
+  afterLapsChange();
+  showStep('laps');
+};
+async function openGrid() {
+  if (locked()) return;
+  if (pilots.length < 2) return toast('Добавьте второго пилота кнопкой «+ Пилот»');
+  for (const p of pilots) {
+    if (!p.meta || !p.laps.length || p.markers.length !== p.laps.length + 1) {
+      await activate(p);
+      showStep(!p.meta ? 'video' : !p.laps.length ? 'heat' : 'laps');
+      return toast(pilotTitle(p) + ' — ' + (!p.meta ? 'откройте видео' : !p.laps.length ? 'добавьте круги' : 'отметьте старт'), true);
+    }
+  }
+  video.pause();
+  $('#busy').hidden = false;
+  $('.editor').inert = $('#pilots').inert = true;
+  try {
+    const { compare } = await import('./compare.js?v=dev');
+    await compare(pilots, pilotTitle, assets, download, tabs);
+  } catch (e) { toast(e.message, true); }
+  finally {
+    $('#busy').hidden = true;
+    $('.editor').inert = $('#pilots').inert = false;
+  }
+}
+$('#grid').onclick = openGrid;
