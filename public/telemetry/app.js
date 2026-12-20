@@ -1,5 +1,5 @@
-import { drawComparison } from './ghost.js?v=dev';
-import { lapAt, placeCut, splitLap } from './sectors.js?v=dev';
+import { drawLayers, comparisonEntry } from './ghost.js?v=dev';
+import { lapAt, placeCut, splitLap, ghostData } from './sectors.js?v=dev';
 import { beginLoading, progress, endLoading } from './loading.js?v=dev';
 import { inspectFile } from './input.js?v=dev';
 // M-ELVN · телеметрия на видео. Главный файл страницы: состояние, шаги, предпросмотр и экспорт.
@@ -76,8 +76,9 @@ $$('#steps button').forEach((b) => (b.onclick = () => showStep(b.dataset.step)))
 // ---- Сохранение работы в браузере ----
 // Работа запоминается по набору файлов: имя и размер каждой части.
 const projKey = () => (S.segs.length ? 'tele:proj:' + S.segs.map((x) => x.file.name + ':' + x.file.size).join('|') : '');
-let saveTimer = 0;
+let saveTimer = 0, previewCache;
 function saveProject() {
+  previewCache = null;
   clearTimeout(saveTimer);
   saveTimer = setTimeout(persist, 400);
 }
@@ -416,9 +417,9 @@ function renderFrame(t) {
   if (t == null) t = curTime();
   if (S.meta && video.readyState >= 2) {
     drawVideoFrame(pctx, pv.width, pv.height);
-    drawOverlay(pctx, pv.width, pv.height, stateFor(t), overlayInfo(), S.style, assets);
-    if (comparing) drawComparison(pctx, pv.width, pv.height, S, t, null, false,
-      S.step === 'design' && $('#ghost-design').open);
+    if (comparing) {
+      drawLayers(pctx, pv.width, pv.height, editorEntry(t), t, assets, $('#hud').checked, $('#names').checked);
+    } else drawOverlay(pctx, pv.width, pv.height, stateFor(t), overlayInfo(), S.style, assets);
   }
   $('#clock').textContent = fmtClock(t) + (S.meta ? ' / ' + fmtClock(S.meta.duration, 0) : '');
   timeline.draw();
@@ -505,12 +506,14 @@ const timeline = new Timeline($('#timeline'), () => ({
 }), {
   seek: (t) => { video.pause(); seek(t); },
   moveEdge: (idx, t) => {
+    previewCache = null;
     const end = S.markers[S.markers.length - 1];
     S.markers = idx === 0 ? fitMarkers(S.laps, Math.min(t, end - 1), end) : fitMarkers(S.laps, S.markers[0], Math.max(t, S.markers[0] + 1));
     scheduleRender();
   },
-  moveMarker: (idx, t) => { S.markers = moveMarker(S.markers, idx, t); scheduleRender(); },
+  moveMarker: (idx, t) => { previewCache = null; S.markers = moveMarker(S.markers, idx, t); scheduleRender(); },
   moveCut: (idx, t) => {
+    previewCache = null;
     if (t <= (S.cuts[idx - 1] ?? -1) || t >= (S.cuts[idx + 1] ?? Infinity)) return;
     if (placeCut(S, t, idx)) { video.pause(); seek(t); }
   },
@@ -1163,6 +1166,7 @@ function tabs() {
   }
   $('#remove').disabled = pilots.length === 1;
   $('#pilot-name').value = S.alias || '';
+  if (comparing) syncLayers();
 }
 async function activate(p) {
   if (p === S || locked()) return;
@@ -1199,7 +1203,7 @@ async function activate(p) {
   }
   scheduleRender();
 }
-$('#pilot-name').oninput = e => { S.alias = e.target.value.trim(); };
+$('#pilot-name').oninput = e => { S.alias = e.target.value.trim(); syncLayers(); };
 $('#remove').onclick = async () => {
   if (locked() || pilots.length === 1) return;
   if (S.segs.length && !confirm('Убрать онборд из сравнения? Исходные файлы останутся на устройстве.')) return;
@@ -1212,7 +1216,7 @@ function mode(on) {
   if (locked()) return toast('Дождитесь завершения текущей операции');
   comparing = on;
   $('#cut').hidden = !on;
-  $('#ghost-design').hidden = !on;
+  $('#ghost-design').hidden = $('#comparison-design').hidden = !on;
   scheduleRender();
   renderSectors();
   timeline.draw();
@@ -1224,7 +1228,62 @@ function mode(on) {
   if (on && S.step === 'export') showStep('video');
   tabs();
 }
-$('#ghost-design').ontoggle = scheduleRender;
+// Одна настройка каждого слоя для редактора, сетки и экспорта.
+let ghostChosen = false;
+function syncLayers() {
+  previewCache = null;
+  for (const id of ['hud', 'names', 'ghost']) $('#edit-' + id).checked = $('#' + id).checked;
+  const ref = $('#reference');
+  const last = Number(ref.value);
+  const selected = pilots.find(p => p.id === last) || pilots[0];
+  for (const select of [ref, $('#edit-ref')]) {
+    select.replaceChildren(...pilots.map(p => new Option(pilotTitle(p), p.id)));
+    select.value = selected.id;
+  }
+  $('#edit-ref-field').hidden = !$('#ghost').checked;
+  $('#edit-status').textContent = !$('#ghost').checked ? 'Ghost выключен. Минисекторы можно показывать отдельно.'
+    : pilots.length < 2 ? 'Добавьте второго пилота для сравнения.'
+    : 'Дельты рассчитываются по разметке. Круг эталона и весь заезд выбираются в сетке.';
+  scheduleRender();
+}
+for (const id of ['hud', 'names', 'ghost']) {
+  $('#edit-' + id).onchange = e => {
+    $('#' + id).checked = e.target.checked;
+    if (id === 'ghost') ghostChosen = true;
+    syncLayers();
+  };
+}
+$('#edit-ref').onchange = e => { $('#reference').value = e.target.value; syncLayers(); };
+$('#ghost').addEventListener('change', () => { ghostChosen = true; });
+$('#comparison').addEventListener('close', syncLayers);
+$('#ghost-design').ontoggle = () => {
+  if ($('#ghost-design').open && !ghostChosen) {
+    $('#ghost').checked = true;
+    ghostChosen = true;
+    syncLayers();
+  }
+};
+function editorEntry(time) {
+  const whole = $('#scope').value === 'heat';
+  const lap = lapAt(S.markers, time);
+  const key = whole && lap >= 0 ? 'heat' : lap;
+  if (previewCache?.p === S && previewCache.key === key) return previewCache;
+  const entry = comparisonEntry(S, pilotTitle(S), null);
+  entry.key = key;
+  previewCache = entry;
+  if (lap < 0 || !S.laps[lap]) return entry;
+  const start = S.markers[whole ? 0 : lap];
+  const end = S.markers[whole ? S.laps.length : lap + 1];
+  entry.range = { start, end, duration: end - start, result: whole ? totalTime(S.laps) : S.laps[lap].t };
+  if (!$('#ghost').checked) return entry;
+  const ref = pilots.find(p => p.id === Number($('#reference').value));
+  if (!ref?.laps.length || ref.markers.length !== ref.laps.length + 1) return entry;
+  const current = { ...S, selected: lap };
+  const selected = ref.selected >= 0 && ref.selected < ref.laps.length ? ref.selected : 0;
+  entry.isReference = ref === S;
+  entry.ghost = ghostData(current, entry.isReference ? current : { ...ref, selected }, whole);
+  return entry;
+}
 $('#ghost-apply').onclick = () => {
   for (const pilot of pilots) pilot.style.ghost = { ...S.style.ghost };
   styleChanged();
@@ -1266,7 +1325,15 @@ async function openGrid() {
   $('.editor').inert = $('#pilots').inert = true;
   try {
     const { compare } = await import('./compare.js?v=dev');
-    await compare(pilots, pilotTitle, assets, download, tabs);
+    const time = curTime();
+    const lap = lapAt(S.markers, time);
+    const whole = $('#scope').value === 'heat';
+    let initialTime = 0;
+    if (S.step === 'design' && lap >= 0) {
+      if (!whole && S.selected == null) S.selected = lap;
+      if (whole || S.selected === lap) initialTime = time - S.markers[whole ? 0 : lap];
+    }
+    await compare(pilots, pilotTitle, assets, download, tabs, initialTime);
   } catch (e) { toast(e.message, true); }
   finally {
     endLoading();

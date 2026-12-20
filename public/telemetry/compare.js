@@ -1,8 +1,7 @@
-import { drawComparison, position } from './ghost.js?v=dev';
+import { drawLayers, comparisonEntry } from './ghost.js?v=dev';
 import { ghostData } from './sectors.js?v=dev';
 import { progress } from './loading.js?v=dev';
-import { fmtDelta, fmtLap, fmtClock, stateAt, totalTime } from './laps.js?v=dev';
-import { drawOverlay } from './overlay.js?v=dev';
+import { fmtDelta, fmtLap, fmtClock, totalTime } from './laps.js?v=dev';
 import { readFrameRate, comparisonFrames, pickTarget, saveComparison } from './export.js?v=dev';
 
 const $ = id => document.getElementById(id);
@@ -35,37 +34,16 @@ export function geometry(n, layout) {
 }
 
 function paint(ctx, img, entry, t, w, h, assets, fps) {
-  const { p, range, info, label } = entry;
+  const { range } = entry;
   const scale = Math.min(w / img.width, h / img.height);
   const width = img.width * scale, height = img.height * scale;
   ctx.beginPath();
   ctx.rect(1, 1, w - 2, h - 2);
   ctx.clip();
   ctx.drawImage(img, (w - width) / 2, (h - height) / 2, width, height);
-  if ($('hud').checked) {
-    const time = Math.min(range.end - 0.000001, range.start + t);
-    const state = stateAt(time, p.laps, p.markers, { final: p.style.bestMode === 'final' });
-    drawOverlay(ctx, w, h, state, info, p.style, assets);
-  }
-  if ($('names').checked) {
-    const size = Math.round(w / 40);
-    ctx.font = '600 ' + size + 'px Onest, sans-serif';
-    const title = label + '  ·  ' + fmtLap(range.result) + (t + 1/fps >= range.duration - 1e-7 ? '  ·  Финиш' : '');
-    const active = entry.ghost || (p.cuts.length && p.style.ghost.minis);
-    const available = active ? w * Math.min(0.49, 0.9 - p.style.ghost.size * 0.004) : w - 1.3*size;
-    const width = Math.min(available, ctx.measureText(title).width + 1.3*size);
-    const x = active && position(p)[1] === 'l' ? w - width - size*0.65 : size*0.65;
-    const bottom = active && position(p)[1] === 'c' ? position(p)[0] === 't' : p.style.anchor?.startsWith('t');
-    const y = bottom ? h - 2.5 * size : size*0.65;
-    ctx.fillStyle = '#101011dc';
-    ctx.fillRect(x, y, width, size * 1.8);
-    ctx.fillStyle = '#ff5a00';
-    ctx.fillRect(x, y, 4, size * 1.8);
-    ctx.fillStyle = 'white';
-    ctx.fillText(title, x + size*0.65, y + 1.24*size, width - 1.3*size);
-  }
   const end = t + 1/fps >= range.duration - 1e-7;
-  drawComparison(ctx, w, h, p, end ? range.end - 0.000001 : range.start + t, entry, end);
+  drawLayers(ctx, w, h, entry, Math.min(range.end - 0.000001, range.start + t), assets,
+    $('hud').checked, $('names').checked, end);
 }
 
 const tone = d => d == null || Math.abs(d) < 0.0005 ? '#fff' : d < 0 ? '#3ddc84' : '#ff7378';
@@ -119,7 +97,7 @@ function setupGhost(entries, whole) {
   $('ghost-warning').hidden = !warnings.size;
 }
 
-export async function compare(pilots, title, assets, download, tabsChanged) {
+export async function compare(pilots, title, assets, download, tabsChanged, initialTime = 0) {
   let done = 0;
   const total = pilots.reduce((n, p) => n + p.segs.length, 0);
   await Promise.all(pilots.map(async p => {
@@ -203,7 +181,7 @@ export async function compare(pilots, title, assets, download, tabsChanged) {
       if (!signal.aborted) notice.textContent = e.message;
     } finally { if (!signal.aborted) stop(); }
   }
-  function refresh(reset = true) {
+  function refresh(reset = true, startTime = 0) {
     stop();
     const whole = $('scope').value === 'heat';
     $('positions').replaceChildren();
@@ -233,8 +211,7 @@ export async function compare(pilots, title, assets, download, tabsChanged) {
         box.append(lap);
       } else box.append(p.laps.length + ' кр. · ' + fmtLap(totalTime(p.laps)));
       $('positions').append(box);
-      return { p, range: interval(p, whole), label, info: { name: label, kart: p.kart,
-        heatBest: p.heat?.best, maxLap: Math.max(...p.laps.map(l => l.t)) } };
+      return comparisonEntry(p, label, interval(p, whole));
     });
     setupGhost(entries, whole);
     grid = geometry(entries.length, $('layout').value);
@@ -257,7 +234,7 @@ export async function compare(pilots, title, assets, download, tabsChanged) {
     hint = 'Общий старт по меткам. После финиша кадр останавливается. MP4 · ' + rate + ' кадров/с · без звука.';
     count = Math.max(...entries.map(e => frameCount(e.range.duration, fps)));
     cursor.max = (count - 1) / fps;
-    if (reset) cursor.value = 0;
+    if (reset) cursor.value = startTime;
     preview();
   }
   run.onclick = () => playing ? stop() : preview(true);
@@ -300,5 +277,5 @@ export async function compare(pilots, title, assets, download, tabsChanged) {
     }
   };
   dialog.showModal();
-  refresh();
+  refresh(true, initialTime);
 }

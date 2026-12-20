@@ -40,7 +40,7 @@
       <select class="input" id="scope" aria-label="Отрезок"><option value="lap">Один круг</option><option value="heat">Весь заезд</option></select>
       <select class="input" id="layout" aria-label="Сетка"><option value="auto">Автосетка</option><option value="row">В ряд</option><option value="column">Друг под другом</option></select>
       <label><input type="checkbox" id="hud" checked> Телеметрия</label>
-      <label><input type="checkbox" id="names" checked> Подписи</label>
+      <label><input type="checkbox" id="names"> Подписи</label>
       <button class="btn small ghost" id="back-edit">К разметке</button>
     </div>
     <div class="cmp-actions" id="ghost-tools">
@@ -185,9 +185,18 @@
       <!-- 4. Дизайн -->
       <div class="pane design" data-pane="design" hidden>
         <h2>Дизайн телеметрии</h2>
+        <section id="comparison-design" class="group" hidden>
+          <div class="checks">
+            <label><input type="checkbox" id="edit-hud" checked>Телеметрия</label>
+            <label><input type="checkbox" id="edit-names">Подписи</label>
+            <label><input type="checkbox" id="edit-ghost">Ghost</label>
+          </div>
+          <label class="field" id="edit-ref-field" hidden><span>Эталон Ghost</span><select class="input" id="edit-ref"></select></label>
+          <p class="note" id="edit-status"></p>
+        </section>
         <details class="group" id="ghost-design" hidden>
           <summary>Ghost и минисекторы</summary>
-          <p class="note">На видео показан пример дельт. Реальные значения появятся в сетке после выбора эталона. Полоски соответствуют вашим секторам, справа указано полное время текущего сектора.</p>
+          <p class="note">Настройки общие для предпросмотра, сетки и MP4. Полоски соответствуют вашим секторам, справа указано полное время текущего сектора.</p>
           <div class="checks">
             <label><input type="checkbox" data-k="ghost.minis">Минисекторы</label>
             <label><input type="checkbox" data-k="ghost.times">Время под шкалой (до 5 секторов)</label>
