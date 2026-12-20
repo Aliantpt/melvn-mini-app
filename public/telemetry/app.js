@@ -274,7 +274,8 @@ function renderVideoInfo(error) {
       '<button type="button" class="x" data-rm="' + i + '" aria-label="Убрать часть">×</button></span></li>').join('') + '</ol>' +
       '<p class="note">Части стоят по порядку записи камеры. Если порядок неверный, поправьте стрелками.</p>' : '') +
     (mixed ? '<div class="warn">У частей разный размер кадра — в готовом видео они впишутся в кадр первой части.</div>' : '') +
-    (m.decodable === false ? '<div class="warn">Видео в формате ' + esc(m.codec || '?') + ' браузер показывает, но не может пересобрать. Для экспорта откройте сайт в Chrome или Edge.</div>' : '');
+    (m.decodable === false && comparing ? '<div class="note">Сравнение использует встроенный плеер браузера. Экспорт может занять больше времени.</div>' :
+      m.decodable === false ? '<div class="warn">Видео в формате ' + esc(m.codec || '?') + ' браузер показывает, но не может пересобрать. Для экспорта откройте сайт в Chrome или Edge.</div>' : '');
   $('#video-pick').textContent = 'Выбрать другое видео';
   $('#video-add').hidden = false;
   const move = (i, j) => { const segs = S.segs.slice(); const [x] = segs.splice(i, 1); segs.splice(j, 0, x); reorder(segs); };
@@ -1105,6 +1106,7 @@ $('#remove').onclick = async () => {
 function mode(on) {
   if (locked()) return toast('Дождитесь завершения текущей операции');
   comparing = on;
+  if (S.meta) renderVideoInfo();
   $('#pilots').hidden = !on;
   $('#solo').classList.toggle('ghost', on);
   $('#compare').classList.toggle('ghost', !on);

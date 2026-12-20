@@ -83,7 +83,7 @@ export async function compare(pilots, title, assets, download, tabsChanged) {
     const { w, h, cols } = grid;
     const list = entries;
     const streams = list.map(({p, range}) => comparisonFrames(p.segs, range.start, range.end,
-      Math.min(first, frameCount(range.duration, fps) - 1), limit, fps, signal));
+      Math.min(first, frameCount(range.duration, fps) - 1), limit, fps, signal, !saving && limit - first > 1));
     // Перемотка за финиш короткого видео требует лишь его последнего кадра.
     const frozen = [];
     let origin, lastPaint;
