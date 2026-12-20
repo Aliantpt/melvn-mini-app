@@ -1,4 +1,5 @@
 // M-ELVN · телеметрия на видео. Главный файл страницы: состояние, шаги, предпросмотр и экспорт.
+import { prepareVideo } from './input.js?v=dev';
 import { parseLapTime, fmtLap, fmtClock, fitMarkers, fitRatio, stateAt, moveMarker, bestOf, totalTime } from './laps.js?v=dev';
 import { normalizeHeatUrl, fetchHeat, parseHeat } from './heat.js?v=dev';
 import { drawOverlay, DEFAULT_STYLE, mergeStyle } from './overlay.js?v=dev';
@@ -67,7 +68,7 @@ $$('#steps button').forEach((b) => (b.onclick = () => showStep(b.dataset.step)))
 
 // ---- Сохранение работы в браузере ----
 // Работа запоминается по набору файлов: имя и размер каждой части.
-const projKey = () => (S.segs.length ? 'tele:proj:' + S.segs.map((x) => x.file.name + ':' + x.file.size).join('|') : '');
+const projKey = () => (S.segs.length ? 'tele:proj:' + S.segs.map((x) => x.file.name + ':' + (x.original || x.file).size).join('|') : '');
 let saveTimer = 0;
 function saveProject() {
   clearTimeout(saveTimer);
@@ -115,43 +116,44 @@ function sortParts(files) {
 }
 const isVideoFile = (f) => /^video\//.test(f.type) || /\.(mp4|mov|m4v|mkv|webm|avi)$/i.test(f.name);
 
-// Длительность и размер кадра одного файла — через временный плеер.
-function probeEl(url) {
-  return new Promise((resolve, reject) => {
-    const v = document.createElement('video');
-    v.preload = 'metadata';
-    v.muted = true;
-    v.onloadedmetadata = () => { resolve({ duration: v.duration, width: v.videoWidth, height: v.videoHeight }); v.removeAttribute('src'); v.load(); };
-    v.onerror = () => reject(new Error('decode'));
-    v.src = url;
-  });
-}
-
 async function openVideos(files, append) {
   files = Array.from(files || []);
-  if (!files.length) return;
+  if (!files.length || !$('#busy').hidden) return;
   if (S.exporting) return toast('Дождитесь окончания сохранения', true);
   const vids = files.filter(isVideoFile);
   if (!vids.length) return toast('Это не видео. Выберите файлы MP4 или MOV.', true);
   const prevKey = projKey();
-  const known = append ? S.segs.map((x) => x.file) : [];
+  const known = append ? S.segs.map((x) => x.original || x.file) : [];
   const fresh = vids.filter((f) => !known.some((k) => k.name === f.name && k.size === f.size));
   const list = sortParts(known.concat(fresh));
   $('#busy').hidden = false;
   const segs = [];
-  for (const f of list) {
-    const old = S.segs.find((x) => x.file === f);
-    if (old) { segs.push(old); continue; }
-    const url = URL.createObjectURL(f);
-    try {
-      const m = await probeEl(url);
-      segs.push({ file: f, url, duration: m.duration, width: m.width, height: m.height });
-    } catch (e) {
-      URL.revokeObjectURL(url);
-      segs.forEach((x) => { if (!S.segs.includes(x)) URL.revokeObjectURL(x.url); });
-      $('#busy').hidden = true;
-      return toast('Браузер не может открыть «' + f.name + '». Чаще всего так бывает с H.265 (HEVC): попробуйте Chrome или Edge.', true);
+  const controller = new AbortController();
+  const status = $('#conversion');
+  $('#cancel-conversion').onclick = () => controller.abort();
+  let current;
+  try {
+    for (const f of list) {
+      current = f;
+      const old = S.segs.find(x => (x.original || x.file) === f);
+      if (old) { segs.push(old); continue; }
+      const part = await prepareVideo(f, controller.signal, percent => {
+        status.hidden = false;
+        $('#conversion-text').textContent = 'Локальная копия H.264 · ' + f.name +
+          (percent == null ? ' · подготовка…' : ' · ' + percent + '%');
+      });
+      segs.push(part);
+      controller.signal.throwIfAborted();
+      status.hidden = true;
     }
+  } catch (error) {
+    segs.forEach(x => { if (!S.segs.includes(x)) URL.revokeObjectURL(x.url); });
+    $('#busy').hidden = true;
+    if (controller.signal.aborted) return toast('Подготовка отменена');
+    return toast('«' + current.name + '». ' + error.message, true);
+  } finally {
+    status.hidden = true;
+    $('#cancel-conversion').onclick = null;
   }
   await setSegments(segs, prevKey);
 }
@@ -273,6 +275,7 @@ function renderVideoInfo(error) {
       '<button type="button" class="x" data-down="' + i + '"' + (i < n - 1 ? '' : ' disabled') + ' aria-label="Ниже">↓</button>' +
       '<button type="button" class="x" data-rm="' + i + '" aria-label="Убрать часть">×</button></span></li>').join('') + '</ol>' +
       '<p class="note">Части стоят по порядку записи камеры. Если порядок неверный, поправьте стрелками.</p>' : '') +
+    (S.segs.some(x => x.original) ? '<div class="note">Используется локальная копия H.264. Исходная запись сохранена без изменений.</div>' : '') +
     (mixed ? '<div class="warn">У частей разный размер кадра — в готовом видео они впишутся в кадр первой части.</div>' : '') +
     (m.decodable === false && comparing ? '<div class="note">Сравнение использует встроенный плеер браузера. Экспорт может занять больше времени.</div>' :
       m.decodable === false ? '<div class="warn">Видео в формате ' + esc(m.codec || '?') + ' браузер показывает, но не может пересобрать. Для экспорта откройте сайт в Chrome или Edge.</div>' : '');
@@ -285,7 +288,7 @@ function renderVideoInfo(error) {
 }
 // Порядок частей поменялся — метки на дорожке уже не про те кадры, их нужно поставить заново.
 async function reorder(segs) {
-  if (S.exporting) return toast('Дождитесь окончания сохранения', true);
+  if (locked()) return;
   const prevKey = projKey();
   const hadMarks = S.markers.length > 0;
   S.markers = [];

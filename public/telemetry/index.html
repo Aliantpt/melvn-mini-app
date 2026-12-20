@@ -62,9 +62,15 @@
           <input type="file" id="video-file" accept="video/*,.mp4,.mov,.mkv,.webm" multiple hidden>
           <span class="drop-mark" aria-hidden="true"></span>
           <span class="drop-title">Перетащите видео заезда сюда</span>
-          <span class="drop-sub">Или нажмите для выбора. Поддерживаются MP4 и MOV, включая H.265 (HEVC), если его воспроизводит браузер. Выберите все части записи одного пилота сразу. Видео остаётся на вашем компьютере.</span>
+          <span class="drop-sub">Или нажмите для выбора. Поддерживаются MP4 и MOV, включая H.265 (HEVC). При необходимости браузер подготовит копию в H.264. Выберите все части записи одного пилота сразу. Видео остаётся на вашем компьютере.</span>
         </label>
-        <div class="busy" id="busy" hidden><span></span></div>
+        <div class="busy" id="busy" hidden>
+          <span></span>
+          <div id="conversion" hidden>
+            <p id="conversion-text" role="status"></p>
+            <button class="btn small ghost" type="button" id="cancel-conversion">Отменить</button>
+          </div>
+        </div>
       </div>
 
       <div class="transport" id="transport">
@@ -364,6 +370,9 @@
       <li><b>Дизайн.</b> Выберите шаблон, угол экрана, цвета и шрифты. Всё сразу видно в предпросмотре.</li>
       <li><b>Экспорт.</b> Нажмите «Сохранить видео» и выберите, куда положить файл MP4.</li>
     </ol>
+    <h3>Совместимость видео</h3>
+    <p>Если браузер не читает видео, редактор попробует создать локальную копию H.264. Во время подготовки не закрывайте вкладку. Для длинных записей понадобится время и свободное место. Оригинал останется без изменений.</p>
+    <p>Модуль преобразования — <a href="https://github.com/ffmpegwasm/ffmpeg.wasm" target="_blank" rel="noopener noreferrer">FFmpeg.wasm</a> (@ffmpeg/core 0.12.10, GPL-2.0-or-later).</p>
     <h3>Клавиши</h3>
     <ul class="keys">
       <li><kbd>Пробел</kbd> пуск и пауза</li>
